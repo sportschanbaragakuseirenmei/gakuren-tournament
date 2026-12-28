@@ -1,0 +1,32 @@
+const fs=require('fs');const E=new Function(fs.readFileSync(__dirname+'/engine.js','utf8')+';return {solve,build,drawEvent,DEF_OPT,place,seedOrder,parseCSV,guessColumns,rowsToPlayers,decodeText,toCSV,splitTonamel,standings,analyzeSheet,seedByPoint,looksEntry,keyOf}')();
+const A=require('assert');let s=1;const rnd=()=>{s=(s*1103515245+12345)%2147483648;return s/2147483648};
+const mk=(n,fmt,opt={},u=0)=>{const ev={fmt,opt:{...E.DEF_OPT,...opt},players:Array.from({length:n},(_,i)=>({id:'p'+i,name:'N'+i,univ:u?'U'+Math.floor(rnd()*u):'',no:'',seed:0,grp:''})),res:{},man:{}};return ev};
+const play=(ev,o={})=>{Object.assign(ev,E.drawEvent(ev,rnd));let g=0,S;const losses={},pair={};while((S=E.solve(ev)).ready){const m=S.order.find(m=>m.st==='ready');const w=rnd()<.5?m.pa:m.pb;ev.res[m.k]={a:m.pa,b:m.pb,w,sa:w===m.pa?1:0,sb:w===m.pb?1:0,kind:'win',memo:''};const l=w===m.pa?m.pb:m.pa;losses[l]=(losses[l]||0)+1;const q=[m.pa,m.pb].sort().join();(pair[q]=pair[q]||[]).push(m.k);if(++g>9999)throw 'loop'}return{S,g,losses,pair}};
+let rem=0,tot=0,early=0;
+for(let n=2;n<=130;n++){for(const third of[true,false]){const ev=mk(n,'single',{third});const{S,g}=play(ev);A.equal(g,n-1+(third&&n>=4?1:0),'s'+n);A(S.podium.find(p=>p.r===1));A.equal(S.done,S.total);if(n>2)A(S.podium.some(p=>p.r===3))
+ const ids=ev.slots.filter(Boolean);A.equal(new Set(ids).size,n);for(let i=0;i<ev.slots.length;i+=2)A(ev.slots[i]||ev.slots[i+1])}
+ for(const reset of[true,false]){const ev=mk(n,'double',{reset});const{S,g,losses,pair}=play(ev);const f2=S.by['F-2'];const ex=2*n-2+(f2&&f2.st==='done'?1:0);A.equal(g,ex,'d'+n);const ch=S.podium.find(p=>p.r===1).id;for(const p of ev.players)if(p.id!==ch)A(losses[p.id]>=1);
+  if(reset)for(const p of ev.players)A.equal(losses[p.id]||0,p.id===ch?(f2.st==='done'?1:0):2,'loss');A.equal(S.done,S.total);
+  tot++;for(const v of Object.values(pair))if(v.length>1&&!v.some(k=>k[0]==='F'))(rem++, (parseInt(v[1].slice(1))<=2)&&early++)}}
+console.log('double rematches before final',rem,'of',tot,'runs; early',early);
+for(let n=2;n<=33;n++)for(const G of[1,2,3,4,5]){const ev=mk(n,'league',{groups:G},4);const{g,S}=play(ev);A.equal(g,ev.groups.reduce((t,x)=>t+x.length*(x.length-1)/2,0));const sz=ev.groups.map(x=>x.length);A(Math.max(...sz)-Math.min(...sz)<=1);A.equal(ev.groups.flat().length,n);
+ for(const ids of ev.groups){}}
+// league+KO incl. unresolved ties
+let blocked=0;for(let n=6;n<=40;n++)for(const G of[2,3,4,6]){if(n/G<2)continue;const ev=mk(n,'leagueko',{groups:G,advance:2});let{S}=play(ev);for(const[g,T]of Object.entries(S.st)){if(T.rows.some(r=>r.open)){blocked++;ev.man[g]=T.rows.map(r=>r.id)}}
+ let c=0;while((S=E.solve(ev)).ready&&c++<999){const m=S.order.find(m=>m.st==='ready');ev.res[m.k]={a:m.pa,b:m.pb,w:m.pa,sa:1,sb:0,kind:'win'}}A(S.podium.find(p=>p.r===1),n+'/'+G);
+ // same group not in KO round 1
+ const r1=S.ms.filter(m=>m.sec==='W'&&m.r===1&&m.a.t==='G'&&m.b.t==='G');if(G>2||1)for(const m of r1)A(m.a.g!==m.b.g,'same group '+n+'/'+G)}
+console.log('ties needing manual',blocked);
+// univ separation
+for(const[n,u]of[[22,8],[64,12],[100,20],[256,25],[1000,40]]){const ev=mk(n,'single',{},u);const t=Date.now();Object.assign(ev,E.drawEvent(ev,rnd));const U=Object.fromEntries(ev.players.map(p=>[p.id,p.univ]));let c=0,c2=0;for(let i=0;i<ev.slots.length;i+=2)if(ev.slots[i]&&ev.slots[i+1]&&U[ev.slots[i]]===U[ev.slots[i+1]])c++;for(let i=0;i<ev.slots.length;i+=4){const x=ev.slots.slice(i,i+4).filter(Boolean).map(q=>U[q]);c2+=x.length-new Set(x).size}console.log(n,u,'R1 same',c,'by R2',c2,Date.now()-t+'ms')}
+// correction clears downstream only
+{const ev=mk(8,'single');play(ev);const m=E.solve(ev).by['1-1'];ev.res['1-1']={...ev.res['1-1'],w:m.l};const S=E.solve(ev);console.log('stale after flip',S.stale)}
+{const ev=mk(8,'single');Object.assign(ev,E.drawEvent(ev,rnd));let S=E.solve(ev);const m=S.by['1-1'];ev.res['1-1']={a:m.pa,b:m.pb,w:null,kind:'both',sa:0,sb:0};const n=S.by['1-2'];ev.res['1-2']={a:n.pa,b:n.pb,w:n.pa,kind:'win',sa:1,sb:0};S=E.solve(ev);A.equal(S.by['2-1'].st,'auto');A.equal(S.by['2-1'].w,n.pa)}
+// seeds
+{const ev=mk(22,'single');ev.players.slice(0,8).forEach((p,i)=>p.seed=i+1);Object.assign(ev,E.drawEvent(ev,rnd));const pos=i=>ev.slots.indexOf('p'+i);A(Math.floor(pos(0)/16)!==Math.floor(pos(1)/16));A.equal(new Set([0,1,2,3].map(i=>Math.floor(pos(i)/8))).size,4);for(let i=0;i<8;i++)A.equal(ev.slots[pos(i)^1],null)}
+// CSV
+const P=t=>{const r=E.parseCSV(t);const g=E.guessColumns(r);return{g,...E.rowsToPlayers(r,g)}};
+console.log(JSON.stringify(P('区分,種目,大学名,選手番号,氏名,ふりがな,シード\n新人女子,二刀,"A,大学",ta001,山田 花子,やまだ,1\n新人女子,二刀,B大学,tb002,,x,\n')));
+console.log(JSON.stringify(P('愛媛大学wa089加形太郎\n東洋大学tf100高橋次郎(ak1)\n').list));console.log(JSON.stringify(P('早稲田大学,tb001,甲野\n明治大学,tc002,乙川').list));console.log(P('山田\n鈴木').list.length, P('姓,名,所属\n山,田,X大').list[0].name);
+const sj=Buffer.from([0x8e,0x81,0x96,0xbc,0x0a,0x8e,0x52,0x93,0x63]);console.log(E.decodeText(sj));
+console.log('OK');

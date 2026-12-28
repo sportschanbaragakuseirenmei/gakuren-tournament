@@ -1,0 +1,22 @@
+{
+  "rules": {
+    "meets": {
+      ".read": "auth != null && (auth.token.email === 'unei@example.com' || auth.token.email === 'kakari@example.com')",
+      ".write": "auth != null && auth.token.email === 'unei@example.com'"
+    },
+    "events": {
+      "$meet": {
+        ".read": "auth != null && (auth.token.email === 'unei@example.com' || auth.token.email === 'kakari@example.com')",
+        ".write": "auth != null && auth.token.email === 'unei@example.com'",
+        "$ev": {
+          "res": {
+            "$k": {
+              ".write": "auth != null && auth.token.email === 'kakari@example.com' && root.child('events').child($meet).child($ev).child('f').exists()",
+              ".validate": "newData.isString() && newData.val().length < 2000"
+            }
+          }
+        }
+      }
+    }
+  }
+}

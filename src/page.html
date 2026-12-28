@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>学連トーナメント作成</title>
+<meta name="claude:search" content="スポーツチャンバラ大会の対戦表をつくって進行するアプリ。選手名のCSVを取り込み、シングルエリミネーション、ダブルエリミネーション、リーグ戦、予選リーグ＋決勝トーナメントの表を作成。結果を入力すると次の組み合わせが表示される。白・黒・赤の画面。Tournament bracket maker, similar to Tonamel or Challonge.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;800&family=Noto+Sans+JP:wght@400;500;700;900&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f3f3f3);--sub:light-dark(#5c5c5c,#a9a9a9);--line:light-dark(#d4d4d4,#3a3a3a);--soft:light-dark(#f2f2f2,#1b1b1b);--card:light-dark(#fff,#181818);--red:light-dark(#d9002b,#ff4d63);--redbg:#d9002b;--bar:light-dark(#111,#000)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP","Hiragino Sans","Yu Gothic",Meiryo,sans-serif;display:flex;flex-direction:column}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;padding:0 16px;border:1.5px solid var(--ink);background:var(--bg);border-radius:4px;font-weight:700}
+button:hover{background:var(--soft)}button:disabled{opacity:.4;cursor:default}
+.pri{background:var(--redbg);border-color:var(--redbg);color:#fff}.pri:hover{background:#b30024}
+.txt{border-color:transparent;background:none;text-decoration:underline;text-underline-offset:3px;padding:0 8px;font-weight:500}
+.sm{min-height:36px;padding:0 10px;font-size:14px}
+input,select,textarea{min-height:44px;padding:8px 10px;border:1.5px solid var(--line);border-radius:4px;background:var(--card);width:100%}
+input[type=checkbox],input[type=radio]{width:20px;height:20px;min-height:0;accent-color:var(--redbg);flex:none;margin:0}
+:focus-visible{outline:3px solid light-dark(#1463ff,#7aa7ff);outline-offset:2px}
+h1,h2,h3,p{margin:0}h2{font-size:22px;line-height:1.3;font-weight:900}h3{font-size:16px;font-weight:700}
+.n{font-family:Archivo,"Noto Sans JP",sans-serif;font-weight:800;font-variant-numeric:tabular-nums}
+.sub{color:var(--sub);font-size:14px}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.sp{flex:1}
+header{background:var(--bar);color:#fff;display:flex;align-items:center;gap:14px;padding:8px 16px;flex:none}
+header svg{flex:none}header b{font-size:17px;font-weight:900;white-space:nowrap}
+header button{white-space:nowrap;flex:none}header select{background:#262626;color:#fff;border-color:#555;max-width:340px}header button{background:none;color:#fff;border-color:#777}header button:hover{background:#333}
+#note{background:#ffe08a;color:#111;padding:8px 16px;font-size:14px}#note:empty{display:none}
+#app{flex:1;display:grid;grid-template-columns:264px minmax(0,1fr);min-height:0}
+#app.solo{grid-template-columns:minmax(0,1fr)}#app.solo nav{display:none}
+nav{border-right:1px solid var(--line);overflow-y:auto;padding:12px 0}
+nav button{display:block;width:100%;text-align:left;border:0;border-radius:0;padding:9px 16px;font-weight:500;line-height:1.35;background:none}
+nav button:hover{background:var(--soft)}nav button[aria-current=true]{background:var(--ink);color:var(--bg)}nav button[aria-current=true] .sub{color:inherit}
+nav .bar{height:4px;background:var(--line);margin-top:6px}nav .bar i{display:block;height:100%;background:var(--redbg)}
+nav .f button{text-align:center;border:1.5px solid var(--ink);border-radius:4px;font-weight:700}nav .f .pri{border-color:var(--redbg);background:var(--redbg)}nav .f .pri:hover{background:#b30024}nav .f{padding:0 16px 10px;display:grid;gap:8px}
+main{overflow:auto;padding:20px clamp(16px,2.4vw,36px) 60px;display:flex;flex-direction:column;gap:18px}
+main.fix{padding-bottom:0}
+.tabs{display:flex;gap:0;border-bottom:3px solid var(--ink);overflow-x:auto;flex:none}
+.tabs button{flex:none;border:0;border-radius:0;background:none;white-space:nowrap;padding:0 18px}.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+.box{border:1px solid var(--line);border-radius:6px;padding:16px;display:grid;gap:12px;align-content:start}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:18px;align-items:start}
+label.c{display:flex;gap:10px;align-items:center;min-height:40px}label.f{display:grid;gap:4px;font-size:14px;color:var(--sub)}label.f>*{color:var(--ink);font-size:16px}
+.fmt{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}.fmt label{display:flex;gap:10px;padding:12px;border:1.5px solid var(--line);border-radius:6px;cursor:pointer;align-items:flex-start}.fmt label:has(:checked){border-color:var(--redbg);box-shadow:inset 0 0 0 1px var(--redbg)}
+.needs{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:middle}th{font-size:13px;color:var(--sub);font-weight:500;white-space:nowrap}
+.ed input{min-height:38px;padding:4px 8px;border-color:transparent;background:none}.ed input:hover,.ed input:focus{border-color:var(--line);background:var(--card)}
+/* 次の試合 */
+.ms{display:grid;gap:10px}
+.m{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:14px;align-items:center;border:1px solid var(--line);border-left:0;border-right:0;border-bottom:0;padding:12px 0}
+.m .n{font-size:22px;line-height:1.1}.vs{display:grid;grid-template-columns:minmax(0,1fr) 48px minmax(0,1fr);align-items:center;gap:8px}.vs>i{font-style:normal;white-space:nowrap;text-align:center;color:var(--sub)}
+.p b{display:block;font-size:18px;line-height:1.3;overflow-wrap:anywhere}.p span{font-size:13px;color:var(--sub)}
+.w b{color:var(--red)}.t b{font-weight:500;color:var(--sub);font-size:15px}
+/* 表 */
+.bk{flex:1;min-height:420px;overflow:auto;border-top:1px solid var(--line);margin:0 calc(-1*clamp(16px,2.4vw,36px));background:var(--soft)}
+.cv{position:relative;padding:0}.cv svg{position:absolute;inset:0;pointer-events:none}
+.rh{position:absolute;background:var(--ink);color:var(--bg);font-weight:700;font-size:14px;padding:5px 12px;border-radius:3px;display:flex;justify-content:space-between}
+.sec{position:absolute;font-weight:900;font-size:17px;left:24px}
+.k{position:absolute;width:236px;height:80px;padding:0;border:1px solid light-dark(#aaa,#4a4a4a);background:var(--card);border-radius:4px;text-align:left;font-weight:500;overflow:hidden;display:block;line-height:1.2;min-height:0}
+.k:hover{background:var(--card);border-color:var(--ink)}.k.ready{border:2px solid var(--redbg)}
+.k .h{display:flex;justify-content:space-between;gap:8px;height:22px;align-items:center;padding:0 8px;font-size:13px;color:var(--sub);border-bottom:1px solid var(--line)}.k .h span:last-child{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.k .s{display:flex;height:28px;align-items:center;border-bottom:1px solid var(--line)}.k .s:last-child{border:0}
+.k .s span{flex:1;padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}.k .s small{font-size:13px;color:var(--sub);margin-right:5px}
+.k .s em{font-style:normal;width:34px;height:100%;display:grid;place-items:center;background:light-dark(#e3e3e3,#333)}.k .s.win em{background:var(--redbg);color:#fff}.k .s.win span{font-weight:700}.k .s.los span{color:var(--sub)}.k .s.tbd span{color:var(--sub);font-size:13px}
+/* リーグ */
+.lg td,.lg th{text-align:center;border:1px solid var(--line);padding:6px}.lg .name{text-align:left;min-width:150px;background:var(--bg)}.lg td.x{background:light-dark(#ddd,#333)}
+.lg td button{border:0;background:none;padding:2px 4px;width:100%;min-width:62px;line-height:1.25;font-weight:500}.lg td button b{font-size:18px;display:block}.lg .rk{font-size:22px}
+/* 結果 */
+.pod{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}.pod div{border-top:6px solid var(--ink);padding-top:8px}.pod div.g{border-color:var(--redbg)}.pod .n{font-size:40px;line-height:1}.pod b{font-size:20px;display:block}
+.pair{display:grid;grid-template-columns:44px 1fr 1fr;gap:8px;align-items:center}.pair button{text-align:left;min-height:44px;line-height:1.25;padding:4px 10px;font-weight:500}.pair button[aria-pressed=true]{background:var(--redbg);color:#fff;border-color:var(--redbg)}.pair button[aria-pressed=true] .sub{color:#fff}
+dialog{border:0;border-radius:8px;padding:0;width:min(620px,calc(100vw - 24px));max-height:calc(100dvh - 24px);background:var(--bg);color:var(--ink)}dialog::backdrop{background:#000a}
+dialog>form{display:grid;gap:14px;padding:20px}
+.sd{display:grid;grid-template-columns:1fr 1fr;gap:12px}.sd>div{border:2px solid var(--line);border-radius:6px;display:grid;gap:8px;padding:10px;align-content:space-between}.sd>div.on{border-color:var(--redbg);background:light-dark(#fff0f2,#2b1015)}
+.sd .pk{border:0;background:none;padding:6px 2px;text-align:left;min-height:76px;white-space:normal;line-height:1.3;display:block}.sd .pk b{font-size:20px;display:block;overflow-wrap:anywhere}
+.stp{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;text-align:center}.stp button{padding:0;font-size:20px}.stp output{font-size:32px;line-height:1}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{min-height:40px;padding:0 12px;font-weight:500;border-width:1px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:6px;padding:10px 16px;display:flex;gap:12px;align-items:center;width:max-content;max-width:calc(100vw - 24px);z-index:9;font-size:15px}#toast[hidden]{display:none}#toast button{flex:none;background:none;color:inherit;border-color:currentColor;white-space:nowrap}
+.hero{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:clamp(20px,4vw,56px);align-items:center;max-width:1080px;margin:auto;width:100%}.hero h1{font-size:clamp(30px,4vw,44px);line-height:1.2;font-weight:900}.hero svg{width:100%;height:auto}
+@media(max-width:760px){#app{grid-template-columns:minmax(0,1fr)}#app nav{border:0}#app.det nav{display:none}#app:not(.det):not(.solo) main{display:none}header b{display:none}header{gap:8px;padding:8px 10px}header select{max-width:46vw}.m{grid-template-columns:minmax(0,1fr) auto}.m>.vs{grid-column:1/-1;grid-row:2}.tabs button{padding:0 12px}.back{display:inline-block!important}.ed{font-size:14px}}
+.back{display:none}
+#net{font-size:13px;background:#ffe08a;color:#111;padding:4px 10px;border-radius:4px}#net:empty{display:none}
+.evs td{vertical-align:middle}.evs select,.evs input{min-height:38px;padding:4px 8px;font-size:14px;min-width:120px}
+.crt{display:flex;flex-wrap:wrap;gap:8px}.crt button{min-width:64px;font-size:20px;min-height:52px}.crt button[aria-pressed=true]{background:var(--redbg);border-color:var(--redbg);color:#fff}
+.mem{display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:14px}.mem ol{margin:0;padding:0;list-style:none}.mem li{border-bottom:1px solid var(--line);padding:3px 0}
+.evl{max-height:420px;overflow:auto}
+@media print{header,nav,.tabs,#note,#toast,.np,main .row button{display:none!important}html,body,#app,main,.bk{height:auto!important;display:block!important;overflow:visible!important;background:#fff;color:#000}.bk{margin:0;border:0}@page{size:A4 landscape;margin:8mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+@media(prefers-reduced-motion:no-preference){button{transition:background .12s}}
+</style></head><body>
+<header><svg width="40" height="28" viewBox="0 0 40 28" aria-hidden="true"><path d="M3 2v25M37 2v25" stroke="#999" stroke-width="2"/><path d="M4 3h14v11H4z" fill="#e4002b"/><path d="M22 3h14v11H22z" fill="#fff"/></svg><b>学連トーナメント</b><select id="meet" aria-label="大会を選ぶ" hidden></select><span class="sp"></span><span id="net" class="sm" role="status"></span><button class="sm" id="b-court" data-a="court" hidden>コートで入力</button><button class="sm" id="b-new" data-a="meetnew">新しい大会</button><button class="sm" id="b-out" data-a="logout" hidden>ログアウト</button></header>
+<div id="note" role="status"></div>
+<div id="app" class="solo"><nav id="nav" aria-label="種目"></nav><main id="main"><p>読み込んでいます…</p></main></div>
+<div id="toast" role="status" hidden></div><dialog id="dlg"></dialog><input type="file" id="file" hidden>
+<script>
+/*ENGINE*/
+</script>
+<script>
+/*FB*/
+</script>
+<script>
+{
+const $ = s => document.querySelector(s), esc = x => String(x == null ? '' : x).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7), copy = x => JSON.parse(JSON.stringify(x));
+const FMT = { single: ['シングルエリミネーション', '1回負けたら敗退'], double: ['ダブルエリミネーション', '2回負けたら敗退。敗者側から復活できる'], league: ['リーグ戦', '組の中で総当たり'], leagueko: ['予選リーグ＋決勝トーナメント', '各組の上位が決勝トーナメントへ'] };
+const WAZA = '小手,面,縦面,返面,胴,扇足,足,掬足,出小手,飛面,返胴,面突,胴突,相打ち,場外,反則';
+let meets = {}, evs = {}, V = { meet: '', ev: '', tab: '', zoom: 1, court: '' }, undo = null, sel = null, imp = null, store = null, dl = null;
+try { Object.assign(V, JSON.parse(sessionStorage.tbView || '{}')); } catch (e) {}
+const hot = window.claude && window.claude.hot; if (hot && hot.snapshot) hot.snapshot(() => V);
+if (hot && hot.data) Object.assign(V, hot.data);
+
+/* ---------- 保存 ---------- */
+const merge = (t, d) => { for (const k in d) { const v = d[k]; if (v && typeof v === 'object' && !Array.isArray(v) && t[k] && typeof t[k] === 'object' && !Array.isArray(t[k])) merge(t[k], v); else t[k] = v; } return t; };
+const bag = c => c === 'meets' ? meets : evs;
+function localStore() {
+  const P = 'gakurenTB/';
+  const load = () => { meets = {}; evs = {}; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (!k.startsWith(P)) continue; const [c, id] = k.slice(P.length).split('/'); bag(c)[id] = JSON.parse(localStorage[k]); } } catch (e) { note('この端末にデータを保存できません。「大会の設定」から控えのファイルを保存してください。'); } };
+  const save = (c, id) => { try { localStorage[P + c + '/' + id] = JSON.stringify(bag(c)[id]); } catch (e) { note('この端末の保存容量がいっぱいです。控えのファイルを保存して、古い大会を消してください。'); } };
+  load(); addEventListener('storage', () => { load(); render(); });
+  return { kind: 'local', put: save, patch: save, del: (c, id) => { try { localStorage.removeItem(P + c + '/' + id); } catch (e) {} }, watch() {} };
+}
+function dbStore(db) {
+  const q = {}, pend = {}, last = {}, bad = e => { note(e && e.code === 'invalid_argument' ? '保存できませんでした。編集の権限がない可能性があります。' : '保存できませんでした。通信を確認して、もう一度入力してください。（' + ((e && e.code) || 'error') + '）'); };
+  // 送信中の書き込みがある項目は、届いた古い内容で上書きしない
+  const apply = c => { const now = bag(c), n = {}; for (const id in last[c]) if (!pend[id]) n[id] = copy(last[c][id]); else if (now[id]) n[id] = now[id]; for (const id in now) if (pend[id] && !n[id]) n[id] = now[id]; if (c === 'meets') meets = n; else evs = n; };
+  const take = (c, s) => { last[c] = {}; s.docs.forEach(d => { last[c][d.id] = d.data(); }); apply(c); };
+  const run = (c, id, f) => { pend[id] = (pend[id] || 0) + 1; const go = () => f().catch(e => e && e.code === 'unavailable' ? new Promise(r => setTimeout(r, 600 + Math.random() * 900)).then(f) : Promise.reject(e)); q[id] = (q[id] || Promise.resolve()).then(go).catch(bad).then(() => { if (--pend[id]) return; delete pend[id]; setTimeout(() => { if (last[c] && !pend[id]) { apply(c); render(); } }, 400); }); return q[id]; };
+  let un = null, cur = null;
+  return { kind: 'db', put: (c, id) => { const b = copy(bag(c)[id]); return run(c, id, () => db.doc(c + '/' + id).set(b)); }, patch: (c, id, d) => { d = copy(d); return run(c, id, () => db.doc(c + '/' + id).update(d)); }, del: (c, id) => run(c, id, () => db.doc(c + '/' + id).delete()),
+    start(first) { const t = setTimeout(() => note('保存先につながりません。通信を確認してください。'), 10000);
+      db.collection('meets').onSnapshot(s => { if (!s.metadata.fromCache) { clearTimeout(t); note(''); } else if (!s.docs.length) return; take('meets', s); first(); }, () => { clearTimeout(t); note('データを読み込めませんでした。ページを開き直してください。'); }); },
+    watch(m) { if (m === cur) return; cur = m; if (un) un(); un = null; evs = {}; last.events = null; if (m) un = db.collection('events').where('meet', '==', m).onSnapshot(s => { take('events', s); render(); }, () => note('種目を読み込めませんでした。ページを開き直してください。')); } };
+}
+const canEdit = () => !store || store.kind !== 'fb' || store.role === 'admin';
+const put = (c, id, o) => { bag(c)[id] = o; store.put(c, id); };
+const patch = (c, id, d) => { merge(bag(c)[id], copy(d)); store.patch(c, id, d); };
+const drop = (c, id) => { const o = bag(c)[id]; delete bag(c)[id]; store.del(c, id, o); };
+const note = t => { $('#note').textContent = t; };
+let tt; function toast(html, ms = 7000) { const t = $('#toast'); t.innerHTML = html; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => { t.hidden = true; }, ms); }
+
+/* ---------- 部品 ---------- */
+const E = () => evs[V.ev], pl = (ev, id) => ev.players.find(p => p.id === id) || { name: '？', univ: '', no: '' };
+const list = () => Object.entries(evs).filter(([, e]) => e.meet === V.meet).sort(([a, x], [b, y]) => (x.ord || 0) - (y.ord || 0) || (a < b ? -1 : 1));
+const drawn = ev => !!(ev.slots || ev.groups);
+const srcText = s => s.t === 'W' ? '#' + s.m + ' の勝者' : s.t === 'L' ? '#' + s.m + ' の敗者' : s.t === 'G' ? s.g + '組 ' + s.r + '位' : '';
+const who = (ev, id, s) => id ? (p => `<div class="p"><b>${esc(p.name)}</b><span>${esc([p.univ, p.no].filter(Boolean).join('　'))}</span></div>`)(pl(ev, id)) : `<div class="p t"><b>${id === null ? '不戦' : esc(srcText(s))}</b></div>`;
+const chk = (n, l, v) => `<label class="c"><input type="checkbox" id="o-${n}" data-o="${n}" ${v ? 'checked' : ''}>${l}</label>`;
+const num = (n, l, v, a = 1, b = 9) => `<label class="f">${l}<select id="o-${n}" data-o="${n}" data-n>${Array.from({ length: b - a + 1 }, (_, i) => `<option ${i + a === v ? 'selected' : ''}>${i + a}</option>`).join('')}</select></label>`;
+const solo = () => window.self === window.top && !(window.claude && window.claude.use);
+const cache = new Map(); // 種目ごとの計算結果（同じ内容なら使い回す）
+const S = (id, ev) => { const j = JSON.stringify([ev.fmt, ev.opt, ev.slots, ev.groups, ev.res, ev.man]), c = cache.get(id); if (c && c.j === j) return c.s; const s = solve(ev); cache.set(id, { j, s }); return s; };
+
+/* ---------- 描画 ---------- */
+function render() {
+  try { sessionStorage.tbView = JSON.stringify(V); } catch (e) {}
+  const a = document.activeElement, keep = a && a.id && $('#main').contains(a) && /INPUT|TEXTAREA/.test(a.tagName) && a.type !== 'checkbox' && a.type !== 'radio' ? { id: a.id, v: a.value, d: a.value !== a.defaultValue, s: a.selectionStart } : a && a.id ? { id: a.id } : null;
+  const bk = $('.bk'), pos = bk ? [bk.scrollLeft, bk.scrollTop, bk.dataset.e] : null, mt = $('#main').scrollTop, was = $('#main').dataset.v;
+  if (store.kind === 'fb' && !store.role) { $('#app').className = 'solo'; $('#meet').hidden = $('#b-new').hidden = $('#b-court').hidden = $('#b-out').hidden = true; if (!$('#lg')) $('#main').innerHTML = vLogin(); return; }
+  if (!meets[V.meet]) V.meet = Object.keys(meets).sort((x, y) => (meets[y].made || 0) - (meets[x].made || 0))[0] || '';
+  store.watch(V.meet); if (V.ev && !evs[V.ev]) { if (store.kind === 'local' || Object.keys(evs).length) V.ev = ''; }
+  const adm = canEdit(); $('#b-new').hidden = !adm; $('#b-court').hidden = !V.meet; $('#b-out').hidden = store.kind !== 'fb'; if (!adm && !V.ev && !V.page) V.page = 'court';
+  const ms = Object.entries(meets).sort(([, x], [, y]) => (y.made || 0) - (x.made || 0)), sl = $('#meet');
+  sl.hidden = !ms.length; sl.innerHTML = ms.map(([id, m]) => `<option value="${esc(id)}" ${id === V.meet ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
+  const L = list(), app = $('#app'); app.className = !V.meet ? 'solo' : V.ev || V.page ? 'det' : '';
+  $('#nav').innerHTML = V.meet ? `${adm ? '<div class="f"><button class="pri" data-a="import">選手を取り込む</button><button class="sm" data-a="evnew">種目を1つ追加</button></div>' : ''}<button data-a="court" aria-current="${!V.ev && V.page === 'court'}"><b>コートで入力</b></button><button data-a="home" aria-current="${!V.ev && V.page !== 'court'}"><b>大会の全体</b><span class="sub"> ${L.length}種目</span></button>` + L.map(([id, e]) => { const s = drawn(e) ? S(id, e) : null; return `<button data-a="ev" data-id="${esc(id)}" aria-current="${id === V.ev}">${esc(e.name)}<br><span class="sub">${s ? `${s.done}/${s.total}試合${s.ready ? ` ・ 対戦可能 ${s.ready}` : s.total && s.done === s.total ? ' ・ 終了' : ''}` : `${e.players.length}人 ・ 組み合わせ前`}</span>${s ? `<div class="bar"><i style="width:${s.total ? s.done / s.total * 100 : 0}%"></i></div>` : ''}</button>`; }).join('') : '';
+  const M = $('#main'); M.className = '';
+  if (!V.meet) M.innerHTML = adm ? vStart() : '<p>大会はまだありません。運営が大会をつくると、ここに出ます。</p>'; else if (imp) M.innerHTML = vImport(); else if (!V.ev && V.page === 'court') M.innerHTML = vCourt(L); else if (!V.ev || !E()) M.innerHTML = vHome(L); else M.innerHTML = vEvent();
+  const now = [V.meet, V.ev, V.tab, !!imp, V.page].join(); M.dataset.v = now; M.scrollTop = now === was ? mt : 0;
+  const b2 = $('.bk'); if (b2 && pos && pos[2] === b2.dataset.e) { b2.scrollLeft = pos[0]; b2.scrollTop = pos[1]; }
+  if (keep) { const e = document.getElementById(keep.id); if (e) { if (keep.d) e.value = keep.v; e.focus({ preventScroll: true }); try { if (keep.s != null) e.setSelectionRange(keep.s, keep.s); } catch (x) {} } }
+}
+function vLogin() {
+  return `<div class="hero" style="max-width:440px"><form id="lg" style="display:grid;gap:16px"><h1 style="font-size:28px">ログイン</h1><div class="fmt" style="grid-template-columns:1fr"><label><input type="radio" name="role" value="court" checked><span><b>コート係</b><br><span class="sub">試合の結果を入力する</span></span></label><label><input type="radio" name="role" value="admin"><span><b>運営</b><br><span class="sub">選手の取り込み、組み合わせの作成、設定もする</span></span></label></div><label class="f">合言葉<input id="pw" type="password" autocomplete="current-password" required></label><button class="pri">ログイン</button><p id="lgx" role="alert" style="color:var(--red)"></p></form></div>`;
+}
+/* 自分のコートの試合だけを、全種目からまとめて出す */
+const allCourts = L => [...new Set(L.filter(([, e]) => drawn(e)).flatMap(([id, e]) => S(id, e).order.map(m => m.court)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja', { numeric: true }));
+function vCourt(L) {
+  const cs = allCourts(L), c = cs.includes(V.my) ? V.my : '', D = L.filter(([, e]) => drawn(e)).map(([id, e]) => [id, e, S(id, e).order.filter(m => !c || m.court === c)]), pickS = st => D.map(([id, e, ms]) => [id, e, ms.filter(m => m.st === st)]).filter(x => x[2].length), R = pickS('ready'), W = pickS('wait'), n = X => X.reduce((t, x) => t + x[2].length, 0);
+  const done = D.flatMap(([id, e, ms]) => ms.filter(m => m.st === 'done').map(m => [id, e, m])).sort((a, b) => (b[2].res.at || 0) - (a[2].res.at || 0)).slice(0, 8);
+  const sec = (X, act, lim) => { let k = 0; return X.map(([id, e, ms]) => { const q = ms.slice(0, Math.max(0, lim - k)); k += q.length; return q.length ? `<section style="margin-top:14px"><h3>${esc(e.name)}</h3><div class="ms" style="margin-top:6px">${q.map(m => mline(e, m, act(id, m), !c)).join('')}</div></section>` : ''; }).join('') + (n(X) > lim ? `<p class="sub" style="margin-top:10px">ほか ${n(X) - lim}試合</p>` : ''); };
+  return `<div class="row"><button class="back sm" data-a="list">種目一覧</button><h2>${c ? esc(c) + 'コート' : 'コートで入力'}</h2></div>${cs.length ? `<div class="crt" role="group" aria-label="コートを選ぶ"><button data-a="my" data-id="" aria-pressed="${!c}">全部</button>${cs.map(x => `<button class="n" data-a="my" data-id="${esc(x)}" aria-pressed="${x === c}">${esc(x)}</button>`).join('')}</div>` : `<p class="sub">コートが決まっていないため、全種目の試合を出しています。${canEdit() ? '「大会の全体」の表でコートを割り当てると、コートごとに分かれます。' : ''}</p>`}
+  <section><h3>対戦できる試合　<span class="n">${n(R)}</span></h3>${n(R) ? sec(R, (id, m) => `<button class="pri" data-a="m" data-id="${m.k}" data-e="${esc(id)}">結果を入力</button>`, 60) : `<p style="margin-top:8px">${n(W) ? '前の試合の結果を待っています。' : 'このコートの試合はありません。'}</p>`}</section>
+  ${n(W) ? `<section><h3>このあとの試合　<span class="n">${n(W)}</span></h3>${sec(W, () => '', 12)}</section>` : ''}${done.length ? `<section><h3>直前に終わった試合</h3><div class="ms" style="margin-top:8px">${done.map(([id, e, m]) => mline(e, m, `<div style="text-align:right"><div>${esc(memoOf(m.res))}</div><button class="sm" data-a="m" data-id="${m.k}" data-e="${esc(id)}">直す</button></div>`, !c, e.name)).join('')}</div></section>` : ''}`;
+}
+const mline = (ev, m, act, court = true, name = '') => `<div class="m"><div><div class="n">#${m.k}</div><span class="sub">${name ? esc(name) + '<br>' : ''}${m.label}${m.need > 1 && !ev.team ? ' ' + m.need + '本先取' : ''}${court && m.court ? '<br>' + esc(m.court) + 'コート' : ''}</span></div><div class="vs"><div class="${m.w && m.w === m.pa ? 'w' : ''}">${who(ev, m.pa, m.a)}</div><i class="n">${m.res ? (m.res.sa || 0) + '-' + (m.res.sb || 0) : '×'}</i><div class="${m.w && m.w === m.pb ? 'w' : ''}">${who(ev, m.pb, m.b)}</div></div>${act}</div>`;
+function vStart() {
+  const card = (x, y, a, b, w) => `<g transform="translate(${x} ${y})"><rect width="150" height="56" fill="var(--card)" stroke="var(--ink)" stroke-width="1.5"/><path d="M0 28h150" stroke="var(--line)"/><rect x="122" y="${w * 28}" width="28" height="28" fill="#d9002b"/><text x="10" y="19" font-size="14" font-weight="${w ? 400 : 700}" fill="currentColor">${a}</text><text x="10" y="47" font-size="14" font-weight="${w ? 700 : 400}" fill="currentColor">${b}</text></g>`;
+  return `<div class="hero"><div style="display:grid;gap:18px"><h1>大会をつくる</h1><p>エントリーのスプレッドシートを取り込むと対戦表ができ、結果を入れると次の組み合わせが出ます。</p><label class="f">大会名<input id="mname" placeholder="例：春季学生大会"></label><label class="f">開催日<input id="mdate" type="date"></label><div class="row"><button class="pri" data-a="meetadd">この大会をつくる</button><button data-a="sample">サンプルで試す</button></div><button class="txt" style="justify-self:start" data-a="restore">控えのファイルから戻す</button></div>
+  <svg viewBox="0 0 540 330" role="img" aria-label="トーナメント表の例"><path d="M150 48h30v45h20M150 138h30V93M150 208h30v45h20M150 298h30v-45M350 93h22v80h18M350 253h22v-80" fill="none" stroke="var(--ink)" stroke-width="2"/>${card(0, 20, '赤坂', '白川', 0)}${card(0, 110, '小手川', '面谷', 1)}${card(0, 180, '胴前', '足立', 1)}${card(0, 270, '太刀岡', '楯野', 0)}${card(200, 65, '赤坂', '面谷', 0)}${card(200, 225, '足立', '太刀岡', 1)}${card(390, 145, '赤坂', '太刀岡', 0)}</svg></div>`;
+}
+function vHome(L) {
+  const m = meets[V.meet], T = L.map(([id, e]) => [id, e, drawn(e) ? S(id, e) : null]), sum = k => T.reduce((t, x) => t + (x[2] ? x[2][k] : 0), 0);
+  return `<div class="row"><button class="back sm" data-a="list">種目一覧</button><div><h2>${esc(m.name)}</h2><p class="sub">${m.date ? esc(m.date) + "　" : ""}${L.length}種目　${sum('done')}/${sum('total')}試合 終了</p></div><span class="sp"></span>${canEdit() ? `${m.sheet ? '<button class="sm" data-a="resync">エントリーを読み直す</button>' : ''}<button class="sm" data-a="meetset">大会の設定</button>` : ''}<button class="sm" data-a="backup">控えを保存</button><button class="sm" data-a="csvall">全結果をCSVで保存</button></div>` +
+  (L.length ? `${canEdit() && T.some(x => !x[2] && x[1].players.length > 1) ? '<div class="row"><button data-a="drawall">未作成の種目の組み合わせをまとめて作る</button></div>' : ''}<div class="scroll"><table class="evs"><thead><tr><th>種目</th><th>形式</th><th>コート</th><th>人数</th><th>進み具合</th><th>対戦可能</th><th>優勝</th></tr></thead><tbody>${T.map(([id, e, s]) => `<tr><td><button class="txt" style="padding:0;text-align:left" data-a="ev" data-id="${esc(id)}">${esc(e.name)}</button></td><td>${canEdit() && !s ? `<select id="hf-${id}" data-hf="${esc(id)}" aria-label="形式">${Object.entries(FMT).map(([k, v]) => `<option value="${k}" ${k === e.fmt ? 'selected' : ''}>${v[0]}</option>`).join('')}</select>` : `<span class="sub">${FMT[e.fmt][0]}</span>`}</td><td>${canEdit() ? `<input id="hc-${id}" data-hc="${esc(id)}" aria-label="コート" placeholder="例：3,4" value="${esc((e.opt || {}).courts || '')}">` : esc((e.opt || {}).courts || '')}</td><td class="n">${e.players.length}${e.team ? 'チーム' : ''}</td><td>${s ? `<span class="n">${s.done}/${s.total}</span>` : '組み合わせ前'}</td><td class="n">${s ? s.ready || '' : ''}</td><td>${s && s.podium.find(p => p.r === 1) ? (p => `<b>${esc(p.name)}</b> <span class="sub">${esc(p.univ)}</span>`)(pl(e, s.podium.find(p => p.r === 1).id)) : ''}</td></tr>`).join('')}</tbody></table></div>`
+  : !canEdit() ? '<p>種目はまだありません。</p>' : `<div class="box"><h3>まず選手を取り込みます</h3><p>エントリーフォームの回答が入ったスプレッドシートを読むと、種目ごとに分けて一度に登録します。Excelのファイルや、氏名だけのCSVでも使えます。</p><div class="row"><button class="pri" data-a="import">選手を取り込む</button><button data-a="evnew">手で種目を追加</button></div></div>`);
+}
+/* 選んだシートの種目をまとめる。同じ種目が複数のシートにあれば1つにし、同じ選手は1人にする */
+const pkey = p => nk(p.no).toLowerCase() || nk(p.name).replace(/\s/g, '') + '|' + nk(p.univ);
+function impEvents() { const g = new Map(); imp.sheets.filter(s => s.on && s.A).forEach(s => s.A.events.forEach(e => { if (!g.has(e.name)) g.set(e.name, { name: e.name, team: !!e.team, players: [] }); const o = g.get(e.name), have = new Set(o.players.map(pkey)); e.players.forEach(p => { if (!have.has(pkey(p))) o.players.push({ ...p }); }); })); return [...g.values()]; }
+/* 登録済みの種目との違い。組み合わせ前なら足し引きし、作成後は知らせるだけにする */
+function diffEv(e, ps) { const now = new Map(e.players.map(p => [pkey(p), p])), nw = new Set(ps.map(pkey)); return { add: ps.filter(p => !now.has(pkey(p))), rem: e.players.filter(p => p.src && !nw.has(pkey(p))) }; }
+const fmtOpts = v => Object.entries(FMT).map(([k, x]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${x[0]}</option>`).join('');
+function vImport() {
+  const into = imp.into && evs[imp.into], canG = !!(store.google || (window.claude && window.claude.use)), head = `<div class="row"><h2>${into ? esc(into.name) + 'に' : ''}選手を取り込む</h2><span class="sp"></span><button class="sm" data-a="impx">やめる</button></div>`;
+  if (imp.busy) return head + `<p role="status">${esc(imp.busy)}…</p>`;
+  const src = `<div class="box"><h3>Googleスプレッドシートから読む</h3>${canG ? `<label class="f">スプレッドシートのURL<input id="gurl" inputmode="url" placeholder="https://docs.google.com/spreadsheets/d/…" value="${esc(imp.url || meets[V.meet].sheet || '')}"></label><button class="pri" data-a="gread">スプレッドシートを読む</button><p class="sub">読むのは、氏名・大学・選手番号・ポイント・出場種目だけです。メールアドレスなどは取り込みません。シートは書き換えません。</p>` : '<p class="sub">このファイル版では直接読めません。スプレッドシートを「ファイル」→「ダウンロード」→「Microsoft Excel」で保存して、下から選んでください。</p>'}</div><div class="box"><h3>ファイルや貼り付けで読む</h3><div class="row"><button data-a="pick">ExcelかCSVを選ぶ</button><button class="sm" data-a="tpl">ひな形のCSVを保存</button></div><label class="f">または表を貼り付け<textarea id="paste" rows="4" placeholder="種目,大学名,選手番号,氏名,シード">${esc(imp.text || '')}</textarea></label><button class="sm" data-a="pasteok">貼り付けた内容を読む</button></div>`;
+  if (imp.sheets && imp.sheets.some(s => s.A) && !into) {
+    const E2 = impEvents(), have = Object.fromEntries(list().map(([id, e]) => [e.name, [id, e]])), on = imp.sheets.filter(s => s.on && s.A), pt = on.some(s => s.A.hasPt), nNew = E2.filter(e => !have[e.name]).length;
+    const st = e => { const h = have[e.name]; if (!h) return '新しく登録'; const d = diffEv(h[1], e.players), n = [d.add.length && `${d.add.length}人増`, d.rem.length && `${d.rem.length}人減`].filter(Boolean).join('・'), who2 = [...d.add, ...d.rem].slice(0, 6).map(p => esc(p.name)).join('、'); return !n ? '<span class="sub">登録済み（変更なし）</span>' : drawn(h[1]) ? `<span style="color:var(--red)">${n}（組み合わせ作成後のため反映しません）</span><br><span class="sub">${who2}</span>` : `${n}を反映<br><span class="sub">${who2}</span>`; };
+    return head + `<div class="two"><div class="box"><h3>${esc(imp.title || '読み取った内容')}</h3>${imp.sheets.map((s, i) => s.A ? `<label class="c"><input type="checkbox" id="is${i}" data-is="${i}" ${s.on ? 'checked' : ''}><span><b>${esc(s.name)}</b>　<span class="sub">${s.A.people}${s.A.kind === 'team' ? 'チーム' : '人'}・${s.A.events.length}種目${s.A.dup.length ? `・重複${s.A.dup.length}件は最後の送信を採用` : ''}${s.A.cancel ? `・取り消し${s.A.cancel}件を除外` : ''}${s.A.bad ? `・氏名のない${s.A.bad}行を除外` : ''}</span></span></label>` : '').join('')}<button class="txt sm" style="justify-self:start" data-a="impre">別の表を読む</button></div>
+    <div class="box"><h3>${E2.length}種目、のべ${E2.reduce((t, e) => t + e.players.length, 0)}${on.every(s => s.A.kind === 'team') ? 'チーム' : '人'}</h3><label class="f">対戦形式（あとで種目ごとに変更可）<select id="impfmt">${fmtOpts(imp.fmt || 'single')}</select></label>${pt ? `<label class="f">シード<select id="impseed">${[['auto', 'ポイントの上位を人数に合わせてシードにする（最大8人）'], ['4', 'ポイントの上位4人'], ['8', 'ポイントの上位8人'], ['16', 'ポイントの上位16人'], ['0', 'シードなし']].map(([k, l]) => `<option value="${k}" ${k === (imp.seed || 'auto') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}<button class="pri" data-a="impall" ${E2.length ? '' : 'disabled'}>${nNew === E2.length ? 'この内容で登録する' : 'この内容を反映する'}</button></div></div><div class="scroll"><table><thead><tr><th>種目</th><th>人数</th><th>登録</th></tr></thead><tbody>${E2.map(e => `<tr><td>${esc(e.name)}</td><td class="n">${e.players.length}${e.players.length < 2 ? ' <span style="color:var(--red);font-weight:500">対戦できません</span>' : ''}</td><td>${st(e)}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+  const pickT = imp.tabs ? `<div class="box"><h3>シートを選ぶ</h3><p class="sub">エントリーの一覧と自動では見分けられませんでした。読むシートを選んでください。</p><div class="chips">${imp.tabs.map((t, i) => `<button data-a="tab1" data-id="${i}" aria-pressed="${i === imp.tab}">${esc(t.name)}</button>`).join('')}</div></div>` : '';
+  const r = rowsToPlayers(imp.rows, imp), g = {}; r.list.forEach(p => { const k = p.ev || imp.name || ''; (g[k] = g[k] || []).push(p); }); const ks = Object.keys(g), noEv = r.list.some(p => !p.ev);
+  return head + `<div class="two">${pickT}<div style="display:grid;gap:18px">${src}</div>
+  ${imp.rows.length ? `<div class="box"><h3>${r.list.length}人を読み取りました</h3>${r.errs.length ? `<p style="color:var(--red)">氏名がない行を除きました：${r.errs.slice(0, 12).join('、')}行目</p>` : ''}${into ? '' : noEv ? `<label class="f">種目名<input id="impname" value="${esc(imp.name || '')}" placeholder="例：新人男子小太刀"></label>` : `<p>${ks.length}種目：${ks.slice(0, 12).map(k => esc(k) + '（' + g[k].length + '人）').join('、')}${ks.length > 12 ? ' ほか' : ''}</p>`}${into ? '' : `<label class="f">対戦形式（あとで種目ごとに変更可）<select id="impfmt">${fmtOpts(imp.fmt || 'single')}</select></label>`}<button class="pri" data-a="impok" ${r.list.length ? '' : 'disabled'}>この内容で登録する</button></div>` : ''}</div>
+  ${imp.rows.length ? `<div><h3>列の割り当て</h3><p class="sub">違っていたら選び直してください。</p></div><label class="c"><input type="checkbox" id="imphead" ${imp.header ? 'checked' : ''}>1行目は見出し</label><div class="scroll"><table><thead><tr>${imp.map.map((f, i) => `<th><select id="col${i}" data-col="${i}" style="min-width:128px">${FIELDS.map(([k, l]) => `<option value="${k}" ${k === f ? 'selected' : ''}>${l}</option>`).join('')}</select></th>`).join('')}</tr></thead><tbody>${imp.rows.slice(0, 9).map((r, j) => `<tr ${imp.header && !j ? 'class="sub"' : ''}>${imp.map.map((_, i) => `<td>${esc(r[i])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}`;
+}
+/* 読み取った表を、種目に分けられるか調べて画面に出す */
+function gotSheets(sheets, extra = {}) {
+  sheets = sheets.map(s => ({ ...s, A: s.rows.length > 1 ? analyzeSheet(s.rows.map(r => r.map(x => String(x == null ? '' : x)))) : null })); const F = sheets.filter(s => s.A && s.A.kind === 'form'), best = F.find(s => /重複(除外|なし|削除)/.test(s.name)) || F[0];
+  sheets.forEach(s => { s.on = !!s.A && (s.A.kind === 'team' || s === best); }); imp = { ...imp, busy: '', rows: [], map: [], sheets, tabs: null, ...extra };
+  if (imp.into || !sheets.some(s => s.A)) { const one = sheets.filter(s => s.rows.length); imp.tabs = sheets.length > 1 || extra.tabs ? extra.tabs || sheets : null; imp.sheets = null; if (one.length === 1 && !extra.tabs) return setRows(one[0].rows); if (!imp.tabs) { imp.tabs = null; toast('読み取れる行がありませんでした。'); } }
+  render();
+}
+let gsrc = null;
+async function gread() {
+  const url = ($('#gurl') ? $('#gurl').value : meets[V.meet].sheet || '').trim(); if (!sheetId(url)) return toast('スプレッドシートのURLを貼り付けてください。');
+  imp = { ...(imp || { rows: [], map: [] }), url }; const say = t => { if (imp) { imp.busy = t || '読み込んでいます'; render(); } };
+  try {
+    if (!gsrc) { if (store.google) gsrc = restSrc(await store.google()); else { const m = await window.claude.use('mcp'); if (!m) throw { code: 'no_mcp' }; gsrc = mcpSrc(m); } }
+    say('スプレッドシートを開いています'); const b = await readBook(gsrc, url, say); if (!imp) return; if (meets[V.meet] && meets[V.meet].sheet !== url) patch('meets', V.meet, { sheet: url });
+    gotSheets(b.sheets, { title: b.title, url, ...(b.sheets.length ? {} : { tabs: b.tabs.map(t => ({ ...t, id: b.id })) }) });
+  } catch (e) { const c = (e && e.code) || ''; if (c === 'needs_reauth' || c === 401) gsrc = null; if (imp) imp.busy = ''; render();
+    toast({ url: 'スプレッドシートのURLを確認してください。', needs_reauth: 'Googleの許可が切れました。もう一度「スプレッドシートを読む」を押してください。', server_not_connected: 'Google Sheetsとつながっていません。Claudeの設定でGoogle Sheetsを接続してください。', no_mcp: 'この画面では直接読めません。ExcelかCSVのファイルで取り込んでください。', consent_required: 'スプレッドシートを読む許可が必要です。', no_access: 'このスプレッドシートを開く権限がありません。シートを見られるGoogleアカウントで許可してください。', tool_error: 'スプレッドシートを開けませんでした。URLと、見る権限があるかを確認してください。', api_off: 'Google Sheets APIがまだ有効になっていません。設定手順の「Sheets API」を確認してください。', 'auth/popup-blocked': 'Googleの画面が開けませんでした。ポップアップを許可してください。', 'auth/popup-closed-by-user': 'Googleの許可が完了しませんでした。', 'auth/cancelled-popup-request': 'Googleの許可が完了しませんでした。', rate_limited: '読み取りの回数が多すぎます。1分ほど待ってからもう一度押してください。' }[c] || `スプレッドシートを読めませんでした。（${esc(c || (e && e.message) || 'error')}）`, 9000); }
+}
+function vEvent() {
+  const ev = E(), d = drawn(ev), s = d ? S(V.ev, ev) : null, tabs = d ? [['go', '進行'], ['tb', ev.groups ? 'リーグ表' : 'トーナメント表'], ...(ev.fmt === 'leagueko' ? [['ko', '決勝トーナメント']] : []), ['rs', '結果'], ...(canEdit() ? [['pl', '選手'], ['st', '組み合わせと設定']] : [])] : canEdit() ? [['pl', '選手'], ['st', '組み合わせと設定']] : [];
+  if (!tabs.length) return `<div class="row"><button class="back sm" data-a="list">種目一覧</button><h2>${esc(ev.name)}</h2></div><p>組み合わせはまだ作られていません。</p>`;
+  if (!tabs.some(t => t[0] === V.tab)) V.tab = d ? 'go' : 'st';
+  const h = `<div class="row"><button class="back sm" data-a="list">種目一覧</button><div><h2>${esc(ev.name)}</h2><p class="sub">${FMT[ev.fmt][0]}　${ev.players.length}${ev.team ? 'チーム' : '人'}${s ? `　${s.done}/${s.total}試合 終了` : ''}</p></div><span class="sp"></span>${solo() && (V.tab === 'tb' || V.tab === 'ko') ? '<button class="sm" data-a="print">印刷</button>' : ''}</div><div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" id="tab-${k}" data-a="tab" data-id="${k}" aria-selected="${k === V.tab}">${l}${k === 'go' && s && s.ready ? ` <span class="n">${s.ready}</span>` : ''}</button>`).join('')}</div>`;
+  if (V.tab === 'tb' && !ev.groups || V.tab === 'ko') { $('#main').className = 'fix'; return h + vBracket(ev, s); }
+  return h + { go: vGo, tb: vLeague, rs: vResult, pl: vPlayers, st: vSetup }[V.tab](ev, s);
+}
+function vGo(ev, s) {
+  const line = (m, act) => mline(ev, m, act);
+  const btn = (m, l, c) => `<button class="${c}" data-a="m" data-id="${m.k}">${l}</button>`, by = f => s.order.filter(f);
+  let R = by(m => m.st === 'ready'); const W = by(m => m.st === 'wait'), D = by(m => m.st === 'done').sort((a, b) => (b.res.at || 0) - (a.res.at || 0)), cs = [...new Set(R.map(m => m.court).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja', { numeric: true }));
+  if (cs.length && V.court) R = R.filter(m => m.court === V.court);
+  const tie = ev.groups ? Object.entries(s.st).filter(([, t]) => t.rows.some(r => r.open)).map(x => x[0]) : [];
+  return `${tie.length ? `<div class="box" style="border-color:var(--redbg)"><p><b>${tie.join('・')}組に同順位があります。</b> リーグ表で順位を決めると、${ev.fmt === 'leagueko' ? '決勝トーナメントに進む選手が決まります' : '最終順位が決まります'}。</p></div>` : ''}<section><div class="row"><h3>次の試合　<span class="n">${R.length}</span></h3><span class="sp"></span>${cs.length ? `<select id="court" style="width:auto" aria-label="コートで絞る"><option value="">全コート</option>${cs.map(c => `<option value="${esc(c)}" ${c === V.court ? 'selected' : ''}>${esc(c)}コート</option>`).join('')}</select>` : ''}</div><div class="ms" style="margin-top:10px">${R.map(m => line(m, btn(m, '結果を入力', 'pri'))).join('') || `<p>${W.length ? '対戦できる試合はありません。' : '全試合が終わりました。'}</p>`}</div></section>
+  ${W.length ? `<section><h3>前の試合を待っている組み合わせ　<span class="n">${W.length}</span></h3><div class="ms" style="margin-top:10px">${W.slice(0, 40).map(m => line(m, '')).join('')}${W.length > 40 ? `<p class="sub">ほか ${W.length - 40}試合</p>` : ''}</div></section>` : ''}${D.length ? `<section><h3>終わった試合　<span class="n">${D.length}</span></h3><div class="ms" style="margin-top:10px">${D.map(m => line(m, `<div style="text-align:right"><div>${esc(memoOf(m.res))}</div>${btn(m, '直す', 'sm')}</div>`)).join('')}</div></section>` : ''}`;
+}
+const KIND = { fusen: '不戦勝', shikkaku: '失格', both: '両者失格', draw: '引き分け' }, memoOf = r => r ? [KIND[r.kind], r.memo].filter(Boolean).join(' ') : '';
+function vBracket(ev, s) {
+  const W = 236, H = 80, GY = 18, GX = 46, X0 = 24, out = [], paths = [], pos = {}; let bottom = 0, right = 0;
+  const ms = s.ms.filter(m => m.sec !== 'G'), dbl = ev.fmt === 'double';
+  const section = (list, top, title) => {
+    const mine = new Set(list.map(m => m.k)); let row = 0; const y = {};
+    const lay = m => { if (y[m.k] != null) return y[m.k]; const f = [m.a, m.b].filter(x => x.t === 'W' && mine.has(x.m)).map(x => lay(s.by[x.m])); return y[m.k] = f.length ? f.reduce((a, b) => a + b, 0) / f.length : row++; };
+    const base = top + (title ? 36 : 0) + 46, maxR = Math.max(...list.map(m => m.r)); if (list.length) lay(list[list.length - 1]); list.forEach(lay);
+    if (title) out.push(`<div class="sec" style="top:${top}px">${title}</div>`);
+    for (let r = 1; r <= maxR; r++) { const q = list.filter(m => m.r === r), a = q.filter(m => m.st !== 'auto'); out.push(`<div class="rh" style="left:${X0 + (r - 1) * (W + GX)}px;top:${top + (title ? 36 : 14)}px;width:${W}px"><span>${q[0] ? q[0].label : ''}</span><span class="n">${a.filter(m => m.st === 'done').length}/${a.length}</span></div>`); }
+    list.forEach(m => { pos[m.k] = [X0 + (m.r - 1) * (W + GX), base + 10 + y[m.k] * (H + GY)]; bottom = Math.max(bottom, pos[m.k][1] + H); });
+  };
+  const w = ms.filter(m => m.sec === 'W'), l = ms.filter(m => m.sec === 'L'); if (!w.length) return '<p>組が決まると表示されます。</p>';
+  section(w, 0, dbl ? '勝者側' : '');
+  const top = w[w.length - 1], fx = pos[top.k]; let extra = ms.filter(m => m.sec === 'P' || m.sec === 'F');
+  if (l.length) section(l, bottom + 34, '敗者側');
+  const wR = Math.max(...w.map(m => m.r), ...(l.length ? l.map(m => m.r) : [0]));
+  extra.forEach(m => { if (m.sec === 'P') pos[m.k] = [fx[0], fx[1] + H + 62]; else pos[m.k] = [X0 + (wR + m.r - 1) * (W + GX), fx[1]]; const [x, y] = pos[m.k]; out.push(`<div class="rh" style="left:${x}px;top:${y - 38}px;width:${W}px">${m.label}</div>`); bottom = Math.max(bottom, y + H); });
+  const nm = (id, src) => id ? (p => `<small>${esc(p.univ.replace(/(大学院|大学)$/, '大'))}</small>${esc(p.name)}`)(pl(ev, id)) : id === null ? '不戦' : esc(srcText(src));
+  for (const m of ms) { const [x, y] = pos[m.k]; right = Math.max(right, x + W);
+    [m.a, m.b].forEach((c, i) => { if (c.t !== 'W' || !pos[c.m] || m.cond || m.sec === 'P') return; const [px, py] = pos[c.m], ty = y + 36 + i * 28, sy = py + 50, mx = x - GX / 2; paths.push(`<path d="M${px + W} ${sy}H${mx}V${ty}H${x}" ${s.by[c.m].st === 'done' ? 'stroke="var(--ink)" stroke-width="2"' : ''}/>`); });
+    const sd = (id, src, sc) => `<span class="s ${id === undefined || id === null ? 'tbd' : m.w === id ? 'win' : m.st === 'done' ? 'los' : ''}"><span>${nm(id, src)}</span>${m.st === 'done' ? `<em class="n">${sc || 0}</em>` : ''}</span>`;
+    const memo = m.st === 'auto' ? '不戦' : m.st === 'skip' ? '行わない' : m.res ? memoOf(m.res) : m.court ? m.court + 'コート' : m.need > 1 ? m.need + '本先取' : '';
+    out.push(`<button class="k ${m.st}" id="k${m.k}" style="left:${x}px;top:${y}px" data-a="m" data-id="${m.k}"><span class="h"><span class="n">#${m.k}</span><span>${esc(memo)}</span></span>${sd(m.pa, m.a, m.res && m.res.sa)}${sd(m.pb, m.b, m.res && m.res.sb)}</button>`); }
+  const w2 = right + 30, h2 = bottom + 30;
+  return `<div class="row np"><span class="sub">赤い枠の試合が対戦できます。押すと結果を入力できます。</span><span class="sp"></span><button class="sm" data-a="zoom" data-id="-1" aria-label="縮小">−</button><span class="n">${Math.round(V.zoom * 100)}%</span><button class="sm" data-a="zoom" data-id="1" aria-label="拡大">＋</button></div><div class="bk" data-e="${esc(V.ev + V.tab)}"><div class="cv" data-w="${w2}" style="width:${w2}px;height:${h2}px;zoom:${V.zoom}"><svg width="${w2}" height="${h2}" fill="none" stroke="light-dark(#999,#666)" stroke-width="1.5">${paths.join('')}</svg>${out.join('')}</div></div>`;
+}
+function vLeague(ev, s) {
+  return ev.groups.map((ids, gi) => { const g = gname(gi), T = s.st[g], ms = s.ms.filter(m => m.sec === 'G' && m.g === g), R = Object.fromEntries(T.rows.map(r => [r.id, r]));
+    const cell = (a, b) => { const m = ms.find(m => m.pa === a && m.pb === b || m.pa === b && m.pb === a), f = m.pa === a, r = m.res; if (!r) return `<td><button data-a="m" data-id="${m.k}" class="sub">#${m.k}</button></td>`; const k = r.kind === 'draw' ? '△' : m.w === a ? '○' : '●'; return `<td><button data-a="m" data-id="${m.k}" title="#${m.k}"><b style="${k === '○' ? 'color:var(--red)' : ''}">${k}</b>${f ? r.sa || 0 : r.sb || 0}-${f ? r.sb || 0 : r.sa || 0} ${esc(m.w === a ? r.memo : '')}</button></td>`; };
+    return `<section style="display:grid;gap:8px"><div class="row"><h3>${ev.groups.length > 1 ? g + '組' : 'リーグ表'}</h3><span class="sub">${T.fin}/${T.total}試合</span>${T.rows.some(r => r.tied) ? `<span style="color:var(--red)">${T.rows.some(r => r.open) ? '同順位があります。順位を決めてください。' : '同順位を手で決めました。'}</span>${canEdit() ? `<button class="sm" data-a="tie" data-id="${g}">順位を決める</button>` : ''}` : ''}</div><div class="scroll"><table class="lg"><thead><tr><th class="name">選手</th>${ids.map(id => `<th>${esc(pl(ev, id).name)}</th>`).join('')}<th>勝-${ev.opt.draw ? '分-' : ''}敗</th><th>勝点</th><th>本数差</th><th>順位</th></tr></thead><tbody>${ids.map(a => { const r = R[a]; return `<tr><td class="name">${who(ev, a)}</td>${ids.map(b => a === b ? '<td class="x"></td>' : cell(a, b)).join('')}<td class="n">${r.w}-${ev.opt.draw ? r.d + '-' : ''}${r.l}</td><td class="n">${r.pts}</td><td class="n">${r.f - r.ag > 0 ? '+' : ''}${r.f - r.ag}</td><td class="n rk" style="${ev.fmt === 'leagueko' && T.done && !r.open && r.rank <= ev.opt.advance ? 'color:var(--red)' : ''}">${T.fin ? r.rank : ''}</td></tr>`; }).join('')}</tbody></table></div></section>`; }).join('');
+}
+function vResult(ev, s) {
+  const N = { 1: '優勝', 2: '準優勝', 3: '位', 4: '位' }, D = s.order.filter(m => m.st === 'done');
+  return `${s.podium.length ? `<div class="pod">${s.podium.map(p => { const x = pl(ev, p.id); return `<div class="${p.r === 1 ? 'g' : ''}"><span class="n">${p.r}</span> ${N[p.r] || p.r + '位'}<b>${esc(x.name)}</b><span class="sub">${esc([x.univ, x.no].filter(Boolean).join('　'))}</span></div>`; }).join('')}</div>` : '<p>入賞者は、決勝などが終わるとここに出ます。</p>'}<div class="row"><h3>全試合の結果</h3><span class="sp"></span><button class="sm" data-a="csv">CSVで保存</button></div><div class="scroll"><table><thead><tr><th>試合</th><th>回戦</th><th>勝者</th><th>スコア</th><th>敗者</th><th>決まり手</th></tr></thead><tbody>${D.map(m => { const n = id => (p => `${esc(p.name)} <span class="sub">${esc(p.univ)}</span>`)(pl(ev, id)), f = m.w === m.pb; return `<tr><td class="n">#${m.k}</td><td>${m.label}</td><td>${m.w ? '<b>' + n(m.w) + '</b>' : n(m.pa)}</td><td class="n">${f ? m.res.sb : m.res.sa}-${f ? m.res.sa : m.res.sb}</td><td>${n(m.w ? m.l : m.pb)}</td><td>${esc(memoOf(m.res))}</td></tr>`; }).join('')}</tbody></table></div>`;
+}
+function vPlayers(ev) {
+  const d = drawn(ev), F = [['univ', '大学・所属'], ['no', '選手番号'], ['name', '氏名'], ['seed', 'シード順']];
+  return `<div class="row"><button class="sm" data-a="padd">選手を追加</button>${d ? '' : '<button class="sm" data-a="importev">表から追加</button>'}<span class="sub">${d ? '名前や大学の誤字はここで直せます。欠場は、その試合の結果で「不戦勝」を選んでください。' : 'シード順は強い順に1、2、3…。空欄はシードなしです。'}</span></div><div class="scroll"><table class="ed"><thead><tr><th></th>${F.map(f => `<th>${f[1]}</th>`).join('')}<th></th></tr></thead><tbody>${ev.players.map((p, i) => `<tr><td class="n sub">${i + 1}</td>${F.map(([k, l]) => `<td><input id="p-${p.id}-${k}" data-p="${p.id}" data-k="${k}" aria-label="${l}" value="${esc(k === 'seed' ? p.seed || '' : p[k])}" ${k === 'seed' ? `inputmode="numeric" style="width:64px" ${d ? 'disabled' : ''}` : ''}></td>`).join('')}<td>${d ? '' : `<button class="txt sm" data-a="pdel" data-id="${p.id}">削除</button>`}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function vSetup(ev, s) {
+  const o = { ...DEF_OPT, ...ev.opt }, d = drawn(ev), n = ev.players.length, ko = ev.fmt !== 'league', gr = ev.fmt === 'league' || ev.fmt === 'leagueko';
+  const crts = `<label class="f">使うコート（カンマ区切り。表を上から均等に割り当てます）<input id="o-courts" data-o="courts" placeholder="例：3,4" value="${esc(o.courts || '')}"></label>`, G = Math.min(o.groups, Math.floor(n / 2) || 1), sz = gr ? `${G}組、1組 ${Math.floor(n / G)}${n % G ? '〜' + Math.ceil(n / G) : ''}人` : '', bad = n < 2 ? '選手が2人以上必要です。' : ev.fmt === 'leagueko' && (G < 1 || Math.floor(n / G) < o.advance || G * o.advance < 2) ? '組の人数より、勝ち上がる人数が多くなっています。組の数か勝ち上がる人数を減らしてください。' : '';
+  return `${d && ev.slots ? `<section style="display:grid;gap:10px"><div class="row"><h3>組み合わせの入れ替え</h3><span class="sub">入れ替える2人を続けて押します。「不戦」とも入れ替えられます。</span></div><div class="two" style="gap:8px 22px">${Array.from({ length: ev.slots.length / 2 }, (_, i) => `<div class="pair"><span class="n sub">${i + 1}</span>${[0, 1].map(j => { const x = i * 2 + j, id = ev.slots[x], p = id && pl(ev, id); return `<button id="sl${x}" data-a="slot" data-id="${x}" aria-pressed="${sel === x}">${p ? `${esc(p.name)} <span class="sub">${esc(p.univ)}</span>` : '<span class="sub">不戦</span>'}</button>`; }).join('')}</div>`).join('')}</div></section>` : ''}
+  ${d && ev.groups ? `<section style="display:grid;gap:10px"><div class="row"><h3>組分けの入れ替え</h3><span class="sub">入れ替える2人を続けて押します。</span></div><div class="two">${ev.groups.map((ids, g) => `<div class="box"><h3>${gname(g)}組</h3>${ids.map((id, i) => { const p = pl(ev, id), x = g + ':' + i; return `<div class="pair" style="grid-template-columns:1fr"><button id="sl${g}-${i}" data-a="slot" data-id="${x}" aria-pressed="${sel === x}">${esc(p.name)} <span class="sub">${esc(p.univ)}</span></button></div>`; }).join('')}</div>`).join('')}</div></section>` : ''}
+  <section style="display:grid;gap:14px"><h3>${d ? '形式を変えて作り直す' : '対戦形式'}</h3><div class="fmt">${Object.entries(FMT).map(([k, v]) => `<label><input type="radio" name="fmt" id="f-${k}" value="${k}" ${k === ev.fmt ? 'checked' : ''} ${d ? 'disabled' : ''}><span><b>${v[0]}</b><br><span class="sub">${v[1]}</span></span></label>`).join('')}</div>
+  <div class="two"><div class="box"><h3>組み合わせの決め方</h3>${d ? '<p class="sub">変えるには、下の「組み合わせを取り消す」を押します。</p>' : `<label class="f">並べ方<select id="o-draw_mode" data-o="draw_mode"><option value="random" ${o.draw_mode === 'random' ? 'selected' : ''}>自動で抽選する</option><option value="order" ${o.draw_mode === 'order' ? 'selected' : ''}>選手一覧の順に上から並べる</option></select></label>${chk('separate', '同じ大学の選手をできるだけ離す', o.separate)}${gr ? `<div class="needs">${num('groups', '組の数', G, 1, Math.max(1, Math.min(64, Math.floor(n / 2))))}${ev.fmt === 'leagueko' ? num('advance', '各組の勝ち上がり', o.advance, 1, 8) : ''}</div><p class="sub">${sz}</p>` : ''}`}</div>
+  <div class="box"><h3>ルール</h3>${crts}<div class="needs">${ev.team ? '' : num('need', gr && !ko ? '先取本数' : '通常の先取本数', o.need)}${ko && !ev.team ? num('needSF', '準決勝', o.needSF) + num('needF', '決勝', o.needF) + (ev.fmt !== 'double' && o.third ? num('needP', '3位決定戦', o.needP) : '') : ''}</div>${d ? '' : (ev.fmt === 'single' || ev.fmt === 'leagueko' ? chk('third', '3位決定戦を行う', o.third) : '') + (ev.fmt === 'double' ? chk('reset', '決勝で敗者側の選手が勝ったら、もう1度決勝を行う', o.reset) : '')}${gr ? chk('draw', 'リーグ戦で引き分けを認める', o.draw) + `<label class="f">勝ち点が同じときの順位<select id="o-tie" data-o="tie"><option value="h2h" ${o.tie === 'h2h' ? 'selected' : ''}>直接対決 → 本数差 → 取った本数</option><option value="diff" ${o.tie === 'diff' ? 'selected' : ''}>本数差 → 取った本数 → 直接対決</option></select></label><div class="needs">${num('ptW', '勝ちの点', o.ptW, 0)}${o.draw ? num('ptD', '引き分けの点', o.ptD, 0) : ''}${num('ptL', '負けの点', o.ptL, 0)}</div>` : ''}</div></div>
+  ${bad && !d ? `<p style="color:var(--red)">${bad}</p>` : ''}<div class="row">${d ? '<button data-a="undraw">組み合わせを取り消す</button>' : `<button class="pri" data-a="draw" ${bad ? 'disabled' : ''}>組み合わせを作る</button>`}<span class="sp"></span><button class="txt" data-a="evren">種目名を変える</button><button class="txt" data-a="evdel">種目を削除</button></div></section>`;
+}
+
+/* ---------- 画面の小窓 ---------- */
+function dlg(html) { const o = $('#dlg'), d = document.createElement('dialog'); d.id = 'dlg'; d.innerHTML = `<form method="dialog">${html}</form>`; o.replaceWith(d); d.showModal(); return d; } // 閉じる通知は遅れて届くので、毎回新しい小窓を作る
+const ask = (t, body, ok, danger = true) => new Promise(r => { const d = dlg(`<h2>${esc(t)}</h2><p>${body}</p><div class="row"><span class="sp"></span><button value="n">やめる</button><button class="${danger ? 'pri' : ''}" value="y">${esc(ok)}</button></div>`); d.returnValue = ''; d.onclose = () => { r(d.returnValue === 'y'); }; });
+const askText = (t, fields, ok) => new Promise(r => { const d = dlg(`<h2>${esc(t)}</h2>${fields.map((f, i) => `<label class="f">${f[0]}${f[2] === 'area' ? `<textarea id="q${i}" rows="3">${esc(f[1])}</textarea>` : `<input id="q${i}" type="${f[2] || 'text'}" value="${esc(f[1])}">`}</label>`).join('')}<div class="row"><span class="sp"></span><button value="n" type="button" data-x>やめる</button><button class="pri" value="y">${esc(ok)}</button></div>`); let v = null; d.querySelector('[data-x]').onclick = () => d.close(''); d.querySelector('form').onsubmit = () => { v = fields.map((_, i) => d.querySelector('#q' + i).value.trim()); }; d.onclose = () => r(v); });
+
+const sig = r => { r = r && r.kind ? r : EMPTY; return JSON.stringify([r.w || null, r.kind || '', +r.sa || 0, +r.sb || 0, r.memo || '']); };
+const resText = (ev, r) => !r || !r.kind ? '結果なし' : (r.w ? pl(ev, r.w).name + 'の勝ち ' : '') + (+r.sa || 0) + '-' + (+r.sb || 0) + (memoOf(r) ? ' ' + memoOf(r) : '');
+function openMatch(k, id = V.ev) {
+  const ev = evs[id]; if (!ev) return; const s = S(id, ev), m = s.by[k]; if (!m) return;
+  const was = sig(ev.res && ev.res[k]), cap = ev.team ? Math.max(1, ...ev.players.map(p => (p.mem || []).filter(x => !/補欠/.test(x.pos)).length)) : 0, mem = p => (pl(ev, p).mem || []).map(x => `<li><span class="sub">${esc(x.pos)}</span> ${esc(x.name)} <span class="sub">${esc([x.wep, x.no].filter(Boolean).join(' '))}</span></li>`).join('');
+  if (m.st === 'wait') return toast(`#${k} は、前の試合が終わると対戦できます。`); if (m.st === 'auto') return toast(`#${k} は不戦のため、試合はありません。`); if (m.st === 'skip') return toast('勝者側の選手が決勝で勝ったので、再戦はありません。');
+  const r = m.res || {}, X = { w: r.w || null, sa: +r.sa || 0, sb: +r.sb || 0, kind: r.kind || 'win' }, need = m.need, lg = m.sec === 'G' && ev.opt.draw, w = (meets[V.meet].waza || WAZA).split(/[,、，\n]/).map(x => x.trim()).filter(Boolean);
+  const d = dlg(`<div class="row"><h2><span class="n">#${k}</span> ${m.label}</h2><span class="sub">${esc(ev.name)}${ev.team ? '' : `　${need}本先取`}</span></div><p class="sub">${ev.team ? '勝者数を＋で入れます。同数のときは、勝ったチームの名前を押します。' : '勝った選手の名前を押します。'}</p><div class="sd">${['a', 'b'].map(c => `<div id="d${c}"><button type="button" class="pk" data-w="${c}">${who(ev, c === 'a' ? m.pa : m.pb)}</button><div class="stp"><button type="button" data-s="${c}-1" aria-label="1本減らす">−</button><output class="n" id="s${c}"></output><button type="button" data-s="${c}1" aria-label="1本増やす">＋</button></div></div>`).join('')}</div>${ev.team && (mem(m.pa) || mem(m.pb)) ? `<div class="mem"><ol>${mem(m.pa)}</ol><ol>${mem(m.pb)}</ol></div>` : ''}<label class="f">決まり手・メモ<input id="memo" value="${esc(r.memo)}" autocomplete="off"></label><div class="chips">${w.map(x => `<button type="button" data-z="${esc(x)}">${esc(x)}</button>`).join('')}</div><div style="display:grid;grid-template-columns:2fr 1fr;gap:10px"><label class="f">決着<select id="kind"><option value="win">試合で決着</option><option value="fusen">不戦勝（相手が棄権・欠場）</option><option value="shikkaku">相手の失格</option><option value="both">両者失格（どちらも進まない）</option>${lg ? '<option value="draw">引き分け</option>' : ''}</select></label><label class="f">コート<input id="crt" value="${esc(m.court)}" placeholder="例：3"></label></div><div class="row">${m.res ? '<button type="button" data-clear>結果を取り消す</button>' : ''}<span class="sp"></span><button type="button" data-x>閉じる</button><button type="button" class="pri" data-ok>保存</button></div>`);
+  const crtOf = c => c === m.auto ? '' : c, q = x => d.querySelector(x), show = () => { q('#sa').value = X.sa; q('#sb').value = X.sb; q('#da').className = X.w === m.pa ? 'on' : ''; q('#db').className = X.w === m.pb ? 'on' : ''; q('#kind').value = X.kind; q('[data-ok]').textContent = X.w || X.kind === 'both' || X.kind === 'draw' ? '結果を保存' : 'コートだけ保存'; q('[data-ok]').disabled = !(X.w || X.kind === 'both' || X.kind === 'draw' || q('#crt').value !== m.court && !m.res); };
+  q('#crt').oninput = show; q('#kind').onchange = e => { X.kind = e.target.value; if (X.kind === 'both' || X.kind === 'draw') { X.w = null; if (X.kind === 'both') X.sa = X.sb = 0; } show(); };
+  const win = c => { X.w = c === 'a' ? m.pa : m.pb; if (X.kind === 'both' || X.kind === 'draw') X.kind = 'win'; if (ev.team) return; const me = 's' + c, op = c === 'a' ? 'sb' : 'sa'; X[me] = need; X[op] = Math.min(X[op], need - 1); };
+  d.onclick = e => { const b = e.target.closest('button'); if (!b) return; const t = b.dataset;
+    if (t.w) { win(t.w); show(); }
+    if (t.s && ev.team) { const f = 's' + t.s[0]; X[f] = Math.max(0, Math.min(cap, X[f] + +t.s.slice(1))); if (X.kind === 'both' || X.kind === 'draw') X.kind = 'win'; X.w = X.sa > X.sb ? m.pa : X.sb > X.sa ? m.pb : null; show(); }
+    else if (t.s) { const c = t.s[0], f = 's' + c, me = c === 'a' ? m.pa : m.pb; X[f] = Math.max(0, Math.min(need, X[f] + +t.s.slice(1))); if (X[f] >= need) win(c); else if (X.w === me) X.w = null; show(); }
+    if (t.z) { const i = q('#memo'); i.value = need > 1 && i.value ? i.value + '､' + t.z : t.z; }
+    if ('x' in t) d.close(); if ('clear' in t) { d.close(); saveResult(id, k, null, crtOf(m.court), was); } if ('ok' in t) { const c = q('#crt').value.trim().replace(/コート$/, ''), memo = q('#memo').value.trim(), has = X.w || X.kind === 'both' || X.kind === 'draw'; d.close(); saveResult(id, k, has ? { a: m.pa, b: m.pb, w: X.w, sa: X.sa, sb: X.sb, kind: X.kind, memo } : undefined, crtOf(c), was); } };
+  show();
+}
+const EMPTY = { a: null, b: null, w: null, sa: 0, sb: 0, kind: '', memo: '' };
+const wipe = st => Object.fromEntries(st.map(k => [k, { ...EMPTY, court: '', at: 0 }]));
+/* r: 結果 / null=取り消し / undefined=コートだけ */
+async function saveResult(id, k, r, court, was) {
+  const ev = evs[id]; if (!ev) return toast('この種目は、別の端末で消されました。');
+  const now = (ev.res || {})[k]; if (was != null && r !== undefined && sig(now) !== was && sig(now) !== sig(r) && !await ask('別の端末で先に入力されています', `#${esc(k)} は「${esc(resText(ev, now))}」になっています。自分の入力（${esc(resText(ev, r))}）に変えますか？`, '自分の入力に変える')) return;
+  if (!evs[id]) return; if (r) { const x = S(id, evs[id]).by[k]; if (!x || x.pa !== r.a || x.pb !== r.b) return toast(`#${esc(k)} の対戦相手が変わったため、保存しませんでした。もう一度開いて入力してください。`, 9000); } const old = ev.res || {}, base = old[k] || EMPTY, next = r === undefined ? { ...EMPTY, ...base, court } : { ...EMPTY, ...(r || {}), court: court || '', at: r ? (base.at && base.kind ? base.at : Date.now()) : 0 };
+  const t = copy(ev); t.res = t.res || {}; t.res[k] = next; const ns = solve(t), before = new Set(S(id, ev).stale), lost = ns.stale.filter(x => !before.has(x));
+  if (lost.length && !await ask('この先の結果も消えます', `組み合わせが変わるため、${lost.map(x => '#' + esc(x)).join('、')} の結果を消します。`, '変更する')) return;
+  if (!evs[id]) return; const d = { [k]: next }; ns.stale.forEach(x => { d[x] = { ...EMPTY, court: (evs[id].res[x] || {}).court || '', at: 0 }; });
+  const back = {}; for (const x in d) back[x] = { ...EMPTY, court: '', at: 0, ...(old[x] || {}) }; undo = { id, res: copy(back) };
+  patch('events', id, { res: d }); render();
+  if (r === undefined) return toast(`#${k} のコートを変えました。`); const u = ' <button class="sm" data-a="undo">元に戻す</button>'; if (r === null) return toast(`#${k} の結果を取り消しました。` + u);
+  const s = S(id, evs[id]), w = r.w && pl(ev, r.w), nx = r.w && s.ms.find(m => m.st !== 'skip' && (m.pa === r.w || m.pb === r.w) && (m.st === 'ready' || m.st === 'wait') && m.sec !== 'G');
+  let msg = w ? `#${k} ${esc(w.name)} の勝ち。` : `#${k} を保存しました。`; if (nx) { const o = nx.pa === r.w ? [nx.pb, nx.b] : [nx.pa, nx.a]; msg += ` 次は #${nx.k}、相手は ${o[0] ? esc(pl(ev, o[0]).name) : esc(srcText(o[1]))}。`; } else if (s.podium[0] && s.podium[0].r === 1 && s.done === s.total) msg += ` 優勝は ${esc(pl(ev, s.podium[0].id).name)}。`;
+  toast('<span>' + msg + '</span>' + u, 9000);
+}
+
+/* ---------- ファイル ---------- */
+async function save(name, data) {
+  if (window.claude && window.claude.use) { if (!dl) dl = await window.claude.use('downloads'); if (!dl) return toast('この画面ではファイルを保存できません。'); try { await dl.save({ filename: name, data }); } catch (e) { if (e.code !== 'declined') toast('ファイルを保存できませんでした。'); } return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data])); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+const safe = x => String(x).replace(/[\\/:*?"<>|\s]+/g, '_');
+const resRows = (id, ev) => S(id, ev).order.filter(m => m.st === 'done').map(m => { const a = pl(ev, m.pa), b = pl(ev, m.pb), w = m.w ? pl(ev, m.w) : { name: '' }, l = m.w ? pl(ev, m.l) : { name: '' }; return [ev.name, '#' + m.k, m.label, m.court, a.univ, a.no, a.name, m.res.sa, m.res.sb, b.univ, b.no, b.name, w.name, l.name, memoOf(m.res)]; });
+const RH = ['種目', '試合番号', '回戦', 'コート', '上側_大学', '上側_番号', '上側_氏名', '上側_本数', '下側_本数', '下側_大学', '下側_番号', '下側_氏名', '勝者', '敗者', '決まり手'];
+const pickFile = (acc, f) => { const i = $('#file'); i.accept = acc; i.value = ''; i.onchange = () => i.files[0] && f(i.files[0]); i.click(); };
+const setRows = (rows, text) => { if (!rows.length) return toast('読み取れる行がありませんでした。'); imp = { ...imp, rows, text: text || '', ...guessColumns(rows) }; render(); };
+const readCSV = async f => { const b = await f.arrayBuffer(); if (/\.xlsx$/i.test(f.name) || new Uint8Array(b, 0, 2).join() === '80,75') { let s; try { s = await readXlsx(b); } catch (e) { return toast('このExcelファイルは読めませんでした。「.xlsx」の形式で保存し直してください。'); } return gotSheets(s, { title: f.name }); } const rows = parseCSV(decodeText(b)); gotSheets([{ name: f.name, rows }], { title: f.name }); };
+const newEv = (name, players, ord, fmt = 'single', opt = {}) => ({ meet: V.meet, name, ord, fmt, opt: { ...DEF_OPT, ...opt }, players: players.map(p => ({ id: 'p' + uid(), name: p.name, univ: p.univ || '', no: p.no || '', seed: p.seed || 0, grp: p.grp || '', ...(p.pt ? { pt: p.pt } : {}), ...(p.mem ? { mem: p.mem } : {}), ...(p.src ? { src: 1 } : {}) })), slots: null, groups: null, res: {}, man: {} });
+const doDraw = id => { const ev = copy(evs[id]); Object.assign(ev, drawEvent(ev), { res: {}, man: {} }); put('events', id, ev); };
+async function restore(f) {
+  let j; try { j = JSON.parse(await f.text()); if (j.app !== 'gakurenTB' || !j.meet || !Array.isArray(j.events)) throw 0; } catch (e) { return toast('このアプリの控えファイルではありません。'); }
+  const m = 'm' + uid(); put('meets', m, { ...j.meet, made: Date.now() }); V.meet = m; V.ev = ''; store.watch(m); j.events.forEach((e, i) => { if (FMT[e.fmt] && Array.isArray(e.players)) put('events', 'e' + uid() + i, { ...newEv('', [], i), ...e, meet: m }); }); render(); toast('控えから戻しました。');
+}
+function sample() {
+  const m = 'm' + uid(); put('meets', m, { name: 'サンプル大会', date: '', made: Date.now(), waza: WAZA }); V.meet = m; store.watch(m);
+  const U = ['青葉大学', '桜丘大学', '港南大学', '北星大学', '東雲大学', '若草大学'], A = '赤坂 白川 小手川 面谷 胴前 足立 太刀岡 楯野 槍田 長巻 棒田 杖村 二刀 短野 扇谷 掬川 返田 飛山 出口 相原 縦井 突田'.split(' '), B = '一樹 花 蓮 葵 湊 結 翔 凛'.split(' ');
+  const P = (n, k) => Array.from({ length: n }, (_, i) => ({ name: A[(i + k * 5) % A.length] + ' ' + B[(i * 3 + k) % 8], univ: U[(i * 5 + (i >> 2)) % 6], no: 's' + String(100 + k * 30 + i), seed: i < 4 ? i + 1 : 0 }));
+  [['男子小太刀', 13, 'single'], ['女子長剣フリー', 8, 'double'], ['新人男子楯小太刀', 5, 'league', { groups: 1, draw: true }], ['新人女子二刀', 12, 'leagueko', { groups: 4, advance: 2 }]].forEach(([n, c, f, o], i) => { const id = 'e' + uid() + i, ev = newEv(n, P(c, i), i, f, o); Object.assign(ev, drawEvent(ev)); if (!i) solve(ev).order.filter(x => x.st === 'ready').slice(0, 4).forEach((x, j) => { ev.res[x.k] = { a: x.pa, b: x.pb, w: j % 2 ? x.pb : x.pa, sa: j % 2 ? 0 : 1, sb: j % 2, kind: 'win', memo: ['小手', '面', '扇足', '返面'][j], court: '', at: j + 1 }; }); put('events', id, ev); if (!i) V.ev = id; });
+  V.tab = 'tb'; render();
+}
+
+/* ---------- 操作 ---------- */
+const ACT = {
+  meetnew: async () => { const v = await askText('新しい大会', [['大会名', ''], ['開催日', '', 'date']], 'つくる'); if (v && v[0]) addMeet(v[0], v[1]); },
+  meetadd: () => { const n = $('#mname').value.trim(); if (!n) { $('#mname').focus(); return toast('大会名を入れてください。'); } addMeet(n, $('#mdate').value); },
+  sample, restore: () => pickFile('.json', restore), home: () => { V.ev = ''; V.page = 'home'; imp = null; render(); }, list: () => { V.ev = ''; V.page = ''; imp = null; render(); },
+  ev: id => { V.ev = id; V.tab = ''; V.court = ''; sel = null; imp = null; render(); }, tab: id => { V.tab = id; sel = null; render(); },
+  import: () => { imp = { rows: [], map: [] }; V.page = 'imp'; V.ev = ''; render(); }, importev: () => { imp = { rows: [], map: [], into: V.ev }; render(); }, impx: () => { imp = null; render(); },
+  pick: () => pickFile('.xlsx,.csv,.txt,.tsv,text/csv', readCSV), pasteok: () => { const t = $('#paste').value, rows = parseCSV(t); imp.text = t; if (rows.length > 1 && !imp.into && analyzeSheet(rows)) gotSheets([{ name: '貼り付けた表', rows }]); else setRows(rows, t); },
+  gread, impre: () => { imp = { rows: [], map: [], url: imp.url, into: imp.into }; render(); }, resync: () => { imp = { rows: [], map: [] }; V.ev = ''; V.page = 'imp'; render(); gread(); },
+  tab1: async i => { const t = imp.tabs[+i]; imp.tab = +i; if (t.rows) return setRows(t.rows); imp.busy = `「${t.name}」を読み込んでいます`; render(); try { const rows = await readTab(gsrc, t.id, t); if (!imp) return; imp.busy = ''; setRows(rows); } catch (e) { if (imp) imp.busy = ''; render(); toast('シートを読めませんでした。'); } if (imp) render(); },
+  impall: () => { const E2 = impEvents(), have = Object.fromEntries(list().map(([id, e]) => [e.name, [id, e]])), rule = imp.seed || 'auto'; let i = list().reduce((t, [, e]) => Math.max(t, (e.ord || 0) + 1), 0), n = 0, c = 0, skip = 0;
+    for (const e of E2) { const h = have[e.name]; e.players.forEach(p => { p.src = 1; }); if (!h) { if (!e.team) seedByPoint(e.players, rule); const id = 'e' + uid() + i, v = newEv(e.name, e.players, i++, imp.fmt || 'single'); if (e.team) v.team = true; put('events', id, v); n++; continue; }
+      const d = diffEv(h[1], e.players); if (!d.add.length && !d.rem.length) continue; if (drawn(h[1])) { skip++; continue; } const gone = new Set(d.rem.map(p => p.id)), ps = copy(h[1].players).filter(p => !gone.has(p.id)); ps.push(...newEv('', d.add, 0).players); if (!e.team && ps.some(p => p.pt)) seedByPoint(ps, rule); patch('events', h[0], { players: ps }); c++; }
+    imp = null; V.page = 'home'; V.ev = ''; render(); toast(`${n ? `${n}種目を登録しました。` : ''}${c ? `${c}種目の選手を更新しました。` : ''}${skip ? `組み合わせ作成後の${skip}種目は変えていません。` : ''}` || '変更はありませんでした。', 9000); },
+  court: () => { V.ev = ''; V.page = 'court'; imp = null; render(); }, my: c => { V.my = c; try { localStorage.gakurenTBmy = c; } catch (e) {} render(); }, logout: async () => { if (store.pending() && !await ask('未送信の入力があります', '通信が戻って送信が終わるまで、ログアウトしないでください。', 'それでもログアウト')) return; V.ev = V.page = ''; store.logout(); },
+  tpl: () => save('選手一覧_ひな形.csv', toCSV([['種目', '大学名', '選手番号', '氏名', 'シード'], ['新人男子小太刀', '〇〇大学', 'aa001', '山田 太郎', '1'], ['新人男子小太刀', '△△大学', 'bb002', '佐藤 次郎', ''], ['新人女子二刀', '〇〇大学', 'aa003', '鈴木 花子', '']])),
+  impok: () => { const r = rowsToPlayers(imp.rows, imp); if (imp.into) { patch('events', imp.into, { players: [...copy(evs[imp.into].players), ...newEv('', r.list, 0).players] }); V.tab = 'pl'; imp = null; render(); return toast(`${r.list.length}人を追加しました。`); }
+    const g = new Map(); r.list.forEach(p => { const k = p.ev || imp.name || ''; g.set(k, [...(g.get(k) || []), p]); }); if (g.has('')) { $('#impname') && $('#impname').focus(); return toast('種目名を入れてください。'); }
+    const same = list().filter(([, e]) => g.has(e.name)).map(([, e]) => e.name); if (same.length) return toast(`同じ名前の種目があります：${esc(same.join('、'))}。先に削除するか、名前を変えてください。`);
+    let i = list().reduce((t, [, e]) => Math.max(t, (e.ord || 0) + 1), 0), last = ''; for (const [k, ps] of g) { last = 'e' + uid() + i; put('events', last, newEv(k, ps, i++, imp.fmt || 'single')); } const one = g.size === 1; imp = null; V.page = 'home'; if (one) { V.ev = last; V.tab = 'st'; } render(); toast(`${g.size}種目、${r.list.length}人を登録しました。`); },
+  evnew: async () => { const v = await askText('種目を追加', [['種目名', ''], ['選手名（1行に1人。空でもよい）', '', 'area']], '追加'); if (!v || !v[0]) return; const rows = parseCSV(v[1]), ps = rows.length ? rowsToPlayers(rows, guessColumns(rows)).list : [], id = 'e' + uid(); put('events', id, newEv(v[0], ps, list().reduce((t, [, e]) => Math.max(t, (e.ord || 0) + 1), 0))); V.ev = id; V.tab = ps.length ? 'st' : 'pl'; render(); },
+  evren: async () => { const id = V.ev, v = await askText('種目名を変える', [['種目名', E().name]], '変更'); if (v && v[0]) { patch('events', id, { name: v[0] }); render(); } },
+  evdel: async () => { const id = V.ev; if (await ask('種目を削除', `「${esc(E().name)}」の選手と結果をすべて消します。元に戻せません。`, '削除する')) { V.ev = ''; drop('events', id); render(); } },
+  draw: () => { doDraw(V.ev); V.tab = E().groups ? 'tb' : 'tb'; render(); toast('組み合わせを作りました。入れ替えは「組み合わせと設定」でできます。'); },
+  drawall: () => { let n = 0; list().forEach(([id, e]) => { if (!drawn(e) && e.players.length > 1) { const o = { ...DEF_OPT, ...e.opt }; if (e.fmt === 'leagueko' && Math.floor(e.players.length / Math.min(o.groups, Math.floor(e.players.length / 2))) < o.advance) return; doDraw(id); n++; } }); render(); toast(`${n}種目の組み合わせを作りました。`); },
+  undraw: async () => { const id = V.ev, s = S(id, E()); if (s.done && !await ask('組み合わせを取り消す', `入力済みの${s.done}試合の結果も消えます。元に戻せません。`, '取り消す')) return; put('events', id, { ...copy(evs[id]), slots: null, groups: null, res: {}, man: {} }); sel = null; V.tab = 'st'; render(); },
+  slot: async x => { const id = V.ev; const key = E().groups ? x : +x; if (sel === null) { sel = key; return render(); } const a = sel; sel = null; if (a === key) return render(); const t = copy(E());
+    if (t.groups) { const [g, i] = a.split(':').map(Number), [h, j] = key.split(':').map(Number); [t.groups[g][i], t.groups[h][j]] = [t.groups[h][j], t.groups[g][i]]; } else [t.slots[a], t.slots[key]] = [t.slots[key], t.slots[a]];
+    const st = solve(t).stale; if (st.length && !await ask('結果も消えます', `組み合わせが変わるため、${st.map(k => '#' + esc(k)).join('、')} の結果を消します。`, '入れ替える')) return render(); patch('events', id, { ...(t.groups ? { groups: t.groups } : { slots: t.slots }), res: wipe(st) }); render(); },
+  m: (k, e) => openMatch(k, e || V.ev), undo: () => { if (undo && evs[undo.id]) { patch('events', undo.id, { res: undo.res }); undo = null; render(); toast('元に戻しました。', 3000); } },
+  tie: g => { const id = V.ev, ev = E(), T = S(id, ev).st[g], o = T.rows.filter(r => r.tied).map(r => r.id), d = dlg(`<h2>${g}組の順位を決める</h2><p class="sub">決定戦や抽選の結果に合わせて並べ、上から順に上位とします。勝ち点などの成績に差がある選手の順番は変わりません。</p><div id="tl" class="ms"></div><div class="row"><span class="sp"></span><button value="n">やめる</button><button type="button" class="pri" data-ok>この順位にする</button></div>`), sh = () => { d.querySelector('#tl').innerHTML = o.map((p, i) => `<div class="row"><span class="n">${i + 1}</span><div class="sp">${who(ev, p)}</div><button type="button" class="sm" data-up="${i}" ${i ? '' : 'disabled'}>上へ</button></div>`).join(''); }; sh();
+    d.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.up) { const i = +b.dataset.up; [o[i - 1], o[i]] = [o[i], o[i - 1]]; sh(); } if ('ok' in b.dataset) { d.close(); applyMan(id, g, o); } }; },
+  zoom: z => { const L = [.4, .5, .65, .8, 1, 1.25], i = L.reduce((b, v, j) => Math.abs(v - V.zoom) < Math.abs(L[b] - V.zoom) ? j : b, 0); V.zoom = L[Math.max(0, Math.min(L.length - 1, i + +z))]; render(); },
+  padd: async () => { const id = V.ev, d = drawn(E()), free = d && E().slots ? E().slots.map((x, i) => x ? -1 : i).filter(i => i >= 0) : []; if (d && !free.length) return toast('空き（不戦）の枠がありません。追加するには、組み合わせを取り消して作り直します。'); const v = await askText('選手を追加', [['大学・所属', ''], ['選手番号', ''], ['氏名', '']], '追加'); if (!v || !v[2]) return; const t = copy(evs[id]), p = newEv('', [{ univ: v[0], no: v[1], name: v[2] }], 0).players[0]; t.players.push(p);
+    if (d) { const un = i => { const q = t.players.find(x => x.id === t.slots[i ^ 1]); return q ? (q.univ === p.univ ? 100 : 0) + (q.seed ? 50 - q.seed : 0) : 0; }; const at = free.sort((a, b) => un(a) - un(b))[0]; t.slots[at] = p.id; const st = solve(t).stale; if (st.length && !await ask('結果も消えます', `組み合わせが変わるため、${st.map(k => '#' + esc(k)).join('、')} の結果を消します。`, '追加する')) return; patch('events', id, { slots: t.slots, res: wipe(st) }); }
+    patch('events', id, { players: t.players }); render(); toast(d ? `${esc(p.name)} を不戦の枠に入れました。` : `${esc(p.name)} を追加しました。`); },
+  pdel: p => { const t = copy(E()); t.players = t.players.filter(x => x.id !== p); patch('events', V.ev, { players: t.players }); render(); },
+  meetset: async () => { const m = meets[V.meet], id = V.meet, d = dlg(`<h2>大会の設定</h2><label class="f">大会名<input id="g1" value="${esc(m.name)}"></label><label class="f">開催日<input id="g2" type="date" value="${esc(m.date)}"></label><label class="f">決まり手ボタン（カンマ区切り、並び順のとおりに出ます）<textarea id="g3" rows="4">${esc(m.waza || WAZA)}</textarea></label><div class="row"><button type="button" class="txt" data-del>大会を削除</button><button type="button" class="txt" data-re>控えから戻す</button><span class="sp"></span><button value="n">閉じる</button><button type="button" class="pri" data-ok>保存</button></div>`);
+    d.onclick = async e => { const b = e.target.closest('button'); if (!b) return; const t = b.dataset; if ('ok' in t) { const v = { name: d.querySelector('#g1').value.trim() || m.name, date: d.querySelector('#g2').value, waza: d.querySelector('#g3').value }; d.close(); patch('meets', id, v); render(); } if ('re' in t) { d.close(); pickFile('.json', restore); } if ('del' in t) { d.close(); if (await ask('大会を削除', `「${esc(m.name)}」の全種目と結果を消します。元に戻せません。先に控えを保存することをおすすめします。`, '削除する')) { list().forEach(([k]) => drop('events', k)); drop('meets', id); V.meet = V.ev = ''; render(); } } }; },
+  backup: () => save(safe(meets[V.meet].name) + '_控え.json', JSON.stringify({ app: 'gakurenTB', v: 1, meet: meets[V.meet], events: list().map(x => x[1]) })),
+  csvall: () => save(safe(meets[V.meet].name) + '_全結果.csv', toCSV([RH, ...list().filter(x => drawn(x[1])).flatMap(([id, e]) => resRows(id, e))])), csv: () => save(safe(E().name) + '_結果.csv', toCSV([RH, ...resRows(V.ev, E())])), print: () => window.print()
+};
+async function applyMan(id, g, o) { const t = copy(evs[id]); t.man = { ...(t.man || {}), [g]: o }; const st = solve(t).stale; if (st.length && !await ask('決勝トーナメントの結果も消えます', `${st.map(k => '#' + esc(k)).join('、')} の結果を消します。`, '変更する')) return; const d = {}; st.forEach(k => { d[k] = { ...EMPTY, at: 0 }; }); patch('events', id, { man: { [g]: o }, res: d }); render(); }
+function addMeet(name, date) { const id = 'm' + uid(); put('meets', id, { name, date: date || '', made: Date.now(), waza: WAZA }); V.meet = id; V.ev = ''; V.page = 'home'; imp = null; render(); }
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) { if (!store) return; ACT[b.dataset.a](b.dataset.id, b.dataset.e); } });
+document.addEventListener('change', e => { const t = e.target, d = t.dataset; if (!store || $('#dlg').contains(t)) return;
+  if (t.id === 'meet') { V.meet = t.value; V.ev = ''; V.page = 'home'; imp = null; render(); }
+  else if (t.id === 'court') { V.court = t.value; render(); } else if (t.name === 'fmt') { patch('events', V.ev, { fmt: t.value }); render(); }
+  else if (d.hf) { patch('events', d.hf, { fmt: t.value }); render(); } else if (d.hc) { t.defaultValue = t.value; patch('events', d.hc, { opt: { courts: courtList(t.value).join(',') } }); render(); } else if (d.is) { const s = imp.sheets[+d.is]; if (t.checked && s.A.kind === 'form') imp.sheets.forEach(x => { if (x.A && x.A.kind === 'form') x.on = false; }); s.on = t.checked; render(); } else if (t.id === 'impseed') imp.seed = t.value;
+  else if (d.o === 'courts') { t.defaultValue = t.value; patch('events', V.ev, { opt: { courts: courtList(t.value).join(',') } }); render(); }
+  else if (d.o) { patch('events', V.ev, { opt: { [d.o]: t.type === 'checkbox' ? t.checked : 'n' in d ? +t.value : t.value } }); render(); }
+  else if (d.p) { const ps = copy(E().players), p = ps.find(x => x.id === d.p); let v = t.value.trim(); if (d.k === 'seed') v = parseInt(v.normalize('NFKC'), 10) || 0; if (d.k === 'name' && !v) { t.value = p.name; return toast('氏名は空にできません。'); } p[d.k] = v; t.defaultValue = t.value; patch('events', V.ev, { players: ps }); render(); }
+  else if (d.col) { const c = imp.map.indexOf(t.value); if (t.value && c >= 0) imp.map[c] = ''; imp.map[+d.col] = t.value; render(); } else if (t.id === 'imphead') { imp.header = t.checked; render(); } else if (t.id === 'impfmt') imp.fmt = t.value; else if (t.id === 'impname') { imp.name = t.value.trim(); } });
+document.addEventListener('input', e => { if (e.target.id === 'impname') imp.name = e.target.value.trim(); if (e.target.id === 'paste') imp.text = e.target.value; });
+addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f && imp) readCSV(f); });
+document.addEventListener('submit', async e => { if (e.target.id !== 'lg') return; e.preventDefault(); const x = $('#lgx'), b = e.target.querySelector('button'); x.textContent = ''; b.disabled = true; try { await store.login(e.target.role.value, $('#pw').value); } catch (r) { x.textContent = /password|credential|user-not-found|invalid-login/i.test(r.code) ? '合言葉が違います。' : r.code === 'auth/too-many-requests' ? '何度も間違えたため、しばらく入れません。少し待ってください。' : 'ログインできませんでした。通信を確認してください。（' + (r.code || 'error') + '）'; } b.disabled = false; });
+addEventListener('beforeprint', () => { const c = $('.cv'); if (c) c.style.zoom = Math.min(1, 1040 / +c.dataset.w); }); addEventListener('afterprint', () => { const c = $('.cv'); if (c) c.style.zoom = V.zoom; });
+
+/* 送った結果が、別の端末の入力とぶつかったとき。先に入った方を残し、変えるかどうかを聞く */
+const clash = []; async function onClash(o, now) { clash.push([o, now]); if (clash.length > 1) return; while (clash.length) { const [o, now] = clash[0], mine = JSON.parse(o.v), nap = () => new Promise(r => setTimeout(r, 400)); for (let i = 0; i < 15 && !evs[o.e]; i++) await nap(); while ($('#dlg').open) await nap(); const ev = evs[o.e];
+  if (ev && o.m === V.meet && mine.kind && sig(mine) !== sig(now)) { if (await ask('別の端末で先に入力されていました', `${esc(ev.name)} #${esc(o.k)} は「${esc(resText(ev, now))}」として保存されています。自分の入力（${esc(resText(ev, mine))}）は保存していません。`, '自分の入力に変える')) await saveResult(o.e, o.k, { a: mine.a, b: mine.b, w: mine.w, sa: mine.sa, sb: mine.sb, kind: mine.kind, memo: mine.memo }, mine.court); } else if (sig(mine) !== sig(now)) toast(`#${esc(o.k)} は別の端末で先に変わっていたため、自分の変更は保存していません。`, 9000);
+  clash.shift(); } }
+try { V.my = localStorage.gakurenTBmy || ''; } catch (e) {}
+{ const c = new URLSearchParams(location.search).get('court'); if (c) { V.my = c; V.page = 'court'; V.ev = ''; } }
+let nt; const net = (on, n) => { clearTimeout(nt); nt = setTimeout(() => { $('#net').textContent = !on ? (n ? `通信が切れています（未送信${n}件）` : '通信が切れています') : n ? `送信中 ${n}件` : ''; }, on && !n ? 0 : 1500); };
+
+(async () => {
+  if (window.FB_CONFIG) { let ok = false; const t = setTimeout(() => { if (!ok) $('#main').innerHTML = '<p>つながりません。通信を確認して、ページを開き直してください。</p>'; }, 12000); store = fbStore(window.FB_CONFIG, { bag, note, net, render, conflict: onClash, meets: x => { meets = x; }, events: x => { evs = x; }, ready: () => { ok = true; clearTimeout(t); } }); return; }
+  if ('FB_CONFIG' in window) { $('#main').innerHTML = '<p>データベースの設定（FB_CONFIG）がまだ入っていません。</p>'; return; }
+  if (window.claude && window.claude.use) { const db = await window.claude.use('db'); if (db) { store = dbStore(db); store.start(render); return; } store = localStore(); note('共有の保存先が使えないため、この端末だけに保存します。'); }
+  else store = localStore();
+  render();
+})();
+}
+</script></body></html>
