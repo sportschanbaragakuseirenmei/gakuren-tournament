@@ -112,9 +112,9 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const FMT = { single: ['シングルエリミネーション', '1回負けたら敗退'], double: ['ダブルエリミネーション', '2回負けたら敗退。敗者側から復活できる'], league: ['リーグ戦', '組の中で総当たり'], leagueko: ['予選リーグ＋決勝トーナメント', '各組の上位が決勝トーナメントへ'] };
 const WAZA = '相打ち,場外,反則';
 /* 決まり手（運営の指定）。大きな分類を押すと、詳しい選択肢が出る。n：突種目以外、t：突種目 */
-const TECH = { n: [['面', '縦面 扇面 掬面 出面 返面'], ['小手', '小手 扇小手 掬小手 出小手 返小手'], ['胴', '扇胴 掬胴 出胴 返胴'], ['足', '扇足 掬足 出足 返足'], ['突', '面突 胴突']], t: [['斬', '面斬 小手斬 足斬 胴斬'], ['突', '面突 胴突 返面突 返胴突']] };
+const TECH = { n: [['面', '縦面 扇面 掬面 出面 飛面 返面'], ['小手', '縦小手 扇小手 掬小手 出小手 飛小手 返小手'], ['胴', '扇胴 掬胴 出胴 飛胴 返胴'], ['足', '扇足 掬足 出足 飛足 返足'], ['突', '面突 胴突']], t: [['斬', '面斬 小手斬 足斬 胴斬'], ['突', '面突 胴突 返面突 返胴突']] };
 for (const k in TECH) TECH[k] = TECH[k].map(([g, l]) => [g, l.split(' ')]);
-const KNOWN = new Set(['飛面', ...Object.values(TECH).flat().flatMap(([g, l]) => [g, ...l])]);
+const KNOWN = new Set([...Object.values(TECH).flat().flatMap(([g, l]) => [g, ...l])]);
 const extraWaza = m => [...new Set((m.waza || WAZA).split(/[,、，\n]/).map(x => x.trim()).filter(x => x && !KNOWN.has(x)))]; // 前の版の「決まり手ボタン」の設定からは、上の表にない言葉だけを使う
 /* 種目の区分（運営の指定）。突種目：短刀・楯短刀・棒・杖・長槍・長巻・短槍。突種目以外：小太刀・長剣フリー・長剣両手・楯小太刀・楯長剣・二刀。どちらでもない名前だけ、画面で切り替えられる */
 const isTsuki = s => /短刀|槍|長巻|杖|棒/.test(s || ''), isKnownEv = s => isTsuki(s) || /小太刀|長剣|二刀/.test(s || ''), inSet = (k, z) => TECH[k].find(([g, l]) => g === z || l.includes(z));
