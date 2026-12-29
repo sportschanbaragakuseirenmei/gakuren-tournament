@@ -42,7 +42,7 @@ main.fix{padding-bottom:0}
 label.c{display:flex;gap:10px;align-items:center;min-height:40px}label.f{display:grid;gap:4px;font-size:14px;color:var(--sub)}label.f>*{color:var(--ink);font-size:16px}
 .fmt{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}.fmt label{display:flex;gap:10px;padding:12px;border:1.5px solid var(--line);border-radius:6px;cursor:pointer;align-items:flex-start}.fmt label:has(:checked){border-color:var(--redbg);box-shadow:inset 0 0 0 1px var(--redbg)}
 .needs{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
-.scroll{overflow-x:auto}
+.scroll{overflow-x:auto}main>*{flex-shrink:0}main>.bk{flex-shrink:1}
 table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;vertical-align:middle}th{font-size:13px;color:var(--sub);font-weight:500;white-space:nowrap}
 .ed input{min-height:38px;padding:4px 8px;border-color:transparent;background:none}.ed input:hover,.ed input:focus{border-color:var(--line);background:var(--card)}
 /* 次の試合 */
@@ -574,7 +574,9 @@ function vHome(L) {
 }
 /* 選んだシートの種目をまとめる。同じ種目が複数のシートにあれば1つにし、同じ選手は1人にする */
 const pkey = p => nk(p.no).toLowerCase() || nk(p.name).replace(/\s/g, '') + '|' + nk(p.univ);
-function impEvents() { const g = new Map(); imp.sheets.filter(s => s.on && s.A).forEach(s => s.A.events.forEach(e => { if (!g.has(e.name)) g.set(e.name, { name: e.name, team: !!e.team, players: [] }); const o = g.get(e.name), have = new Set(o.players.map(pkey)); e.players.forEach(p => { if (!have.has(pkey(p))) o.players.push({ ...p }); }); })); return [...g.values()]; }
+/* ほとんど同じ内容のシート（重複除外やコピーなど）は、どちらか1枚だけを使う */
+const sameSheet = (a, b) => { if (a === b || !a.A || !b.A) return false; const [s, l] = a.keys.size < b.keys.size ? [a.keys, b.keys] : [b.keys, a.keys]; let n = 0; s.forEach(k => { if (l.has(k)) n++; }); return n > s.size / 2; };
+function impEvents() { const g = new Map(); imp.sheets.filter(s => s.on && s.A).forEach(s => s.A.events.forEach(e => { if (!g.has(e.name)) g.set(e.name, { name: e.name, team: !!e.team, players: [] }); const o = g.get(e.name), have = new Set(o.players.map(pkey)); e.players.forEach(p => { if (!have.has(pkey(p))) o.players.push({ ...p }); }); })); const o = e => (e.team ? 2 : 0) + (/新人/.test(e.name) ? 1 : 0); return [...g.values()].sort((a, b) => o(a) - o(b)); }
 /* 登録済みの種目との違い。組み合わせ前なら足し引きし、作成後は知らせるだけにする */
 function diffEv(e, ps) { const now = new Map(e.players.map(p => [pkey(p), p])), nw = new Set(ps.map(pkey)); return { add: ps.filter(p => !now.has(pkey(p))), rem: e.players.filter(p => p.src && !nw.has(pkey(p))) }; }
 const fmtOpts = v => Object.entries(FMT).map(([k, x]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${x[0]}</option>`).join('');
@@ -596,8 +598,10 @@ function vImport() {
 }
 /* 読み取った表を、種目に分けられるか調べて画面に出す */
 function gotSheets(sheets, extra = {}) {
-  sheets = sheets.map(s => ({ ...s, A: s.rows.length > 1 ? analyzeSheet(s.rows.map(r => r.map(x => String(x == null ? '' : x)))) : null })); const F = sheets.filter(s => s.A && s.A.kind === 'form'), best = F.find(s => /重複(除外|なし|削除)/.test(s.name)) || F[0];
-  sheets.forEach(s => { s.on = !!s.A && (s.A.kind === 'team' || s === best); }); imp = { ...imp, busy: '', rows: [], map: [], sheets, tabs: null, ...extra };
+  sheets = sheets.map(s => ({ ...s, A: s.rows.length > 1 ? analyzeSheet(s.rows.map(r => r.map(x => String(x == null ? '' : x)))) : null })); 
+  // 「新人」の名前が付いたシートの種目は、上級生の同じ種目と混ざらないように「新人」を付ける
+  sheets.forEach(s => { if (!s.A) return; if (/新人/.test(s.name) && !/上級生/.test(s.name)) s.A.events.forEach(e => { if (!/新人/.test(e.name)) e.name = '新人' + e.name; }); s.keys = new Set(s.A.events.flatMap(e => e.players.map(p => e.name + '|' + pkey(p)))); s.on = false; });
+  const pri = s => /重複(除外|なし|削除)/.test(s.name) ? 0 : /(コピー|copy)/i.test(s.name) ? 2 : 1; sheets.filter(s => s.A).sort((a, b) => pri(a) - pri(b)).forEach(s => { s.on = !sheets.some(x => x.on && sameSheet(x, s)); }); imp = { ...imp, busy: '', rows: [], map: [], sheets, tabs: null, ...extra };
   if (imp.into || !sheets.some(s => s.A)) { const one = sheets.filter(s => s.rows.length); imp.tabs = sheets.length > 1 || extra.tabs ? extra.tabs || sheets : null; imp.sheets = null; if (one.length === 1 && !extra.tabs) return setRows(one[0].rows); if (!imp.tabs) { imp.tabs = null; toast('読み取れる行がありませんでした。'); } }
   render();
 }
@@ -795,7 +799,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-a]')
 document.addEventListener('change', e => { const t = e.target, d = t.dataset; if (!store || $('#dlg').contains(t)) return;
   if (t.id === 'meet') { V.meet = t.value; V.ev = ''; V.page = 'home'; imp = null; render(); }
   else if (t.id === 'court') { V.court = t.value; render(); } else if (t.name === 'fmt') { patch('events', V.ev, { fmt: t.value }); render(); }
-  else if (d.hf) { patch('events', d.hf, { fmt: t.value }); render(); } else if (d.hc) { t.defaultValue = t.value; patch('events', d.hc, { opt: { courts: courtList(t.value).join(',') } }); render(); } else if (d.is) { const s = imp.sheets[+d.is]; if (t.checked && s.A.kind === 'form') imp.sheets.forEach(x => { if (x.A && x.A.kind === 'form') x.on = false; }); s.on = t.checked; render(); } else if (t.id === 'impseed') imp.seed = t.value;
+  else if (d.hf) { patch('events', d.hf, { fmt: t.value }); render(); } else if (d.hc) { t.defaultValue = t.value; patch('events', d.hc, { opt: { courts: courtList(t.value).join(',') } }); render(); } else if (d.is) { const s = imp.sheets[+d.is]; const off = t.checked ? imp.sheets.filter(x => x.on && sameSheet(x, s)) : []; off.forEach(x => { x.on = false; }); s.on = t.checked; render(); if (off.length) toast(`「${esc(off.map(x => x.name).join('」「'))}」は内容がほとんど同じなので外しました。`); } else if (t.id === 'impseed') imp.seed = t.value;
   else if (d.o === 'courts') { t.defaultValue = t.value; patch('events', V.ev, { opt: { courts: courtList(t.value).join(',') } }); render(); }
   else if (d.o) { patch('events', V.ev, { opt: { [d.o]: t.type === 'checkbox' ? t.checked : 'n' in d ? +t.value : t.value } }); render(); }
   else if (d.p) { const ps = copy(E().players), p = ps.find(x => x.id === d.p); let v = t.value.trim(); if (d.k === 'seed') v = parseInt(v.normalize('NFKC'), 10) || 0; if (d.k === 'name' && !v) { t.value = p.name; return toast('氏名は空にできません。'); } p[d.k] = v; t.defaultValue = t.value; patch('events', V.ev, { players: ps }); render(); }
