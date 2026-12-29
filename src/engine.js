@@ -241,6 +241,27 @@ function rowsToPlayers(rows, { header, map }) {
   });
   return { list: out, errs };
 }
+/* ===== コート割りの案 ===== */
+/* 組み合わせ前でも使える試合数の見込み */
+function countMatches(ev) { const o = { ...DEF_OPT, ...ev.opt }, n = ev.players.length, rr = k => k * (k - 1) / 2; if (n < 2) return 0;
+  const ko = k => k < 2 ? 0 : k - 1 + (o.third && k > 3 ? 1 : 0); if (ev.fmt === 'single') return ko(n); if (ev.fmt === 'double') return Math.max(1, 2 * n - 2);
+  const G = Math.max(1, Math.min(o.groups, Math.floor(n / 2))), lg = Array.from({ length: G }, (_, i) => rr(Math.floor(n / G) + (i < n % G ? 1 : 0))).reduce((a, b) => a + b, 0); return ev.fmt === 'league' ? lg : lg + ko(G * o.advance); }
+/* items: [{id, w:試合数, n:人数}]（並び順のまま）、courts: コート名の配列。
+   いちばん遅いコートがなるべく早く終わるように分ける。試合の多い種目は続き番号の複数コート、少ない種目は1コートに続けて入れる。
+   戻り値は { id: [コート] } */
+function planCourts(items, courts) {
+  const it = items.filter(x => x.w > 0), C = courts.length, out = {}; if (!it.length || !C) return out;
+  const cap = x => Math.max(1, Math.min(C, Math.floor(x.n / 4)));
+  const fit = T => { const big = it.filter(x => x.w > T), units = big.map(x => ({ ids: [x], k: Math.min(cap(x), Math.ceil(x.w / T)) })), bins = [];
+    it.filter(x => x.w <= T).sort((a, b) => b.w - a.w).forEach(x => { const b = bins.filter(b => b.s + x.w <= T).sort((p, q) => q.s - p.s)[0]; if (b) { b.s += x.w; b.ids.push(x); } else bins.push({ s: x.w, ids: [x], k: 1 }); });
+    const U = [...units, ...bins]; return U.reduce((t, u) => t + u.k, 0) <= C ? U : null; };
+  const sum = it.reduce((t, x) => t + x.w, 0); let U = null; for (let T = Math.max(1, Math.ceil(sum / C)); !(U = fit(T)); T++);
+  // 余ったコートは、まとめた種目を分けるか、いちばん時間のかかる種目に足す
+  let free = C - U.reduce((t, u) => t + u.k, 0); const load = u => u.ids.reduce((t, x) => t + x.w, 0) / u.k;
+  while (free > 0) { const u = U.filter(u => u.ids.length > 1 || u.k < cap(u.ids[0])).sort((a, b) => load(b) - load(a))[0]; if (!u) break; if (u.ids.length > 1) { const x = u.ids.sort((a, b) => b.w - a.w).shift(); U.push({ ids: [x], k: 1 }); } else u.k++; free--; }
+  const pos = new Map(it.map((x, i) => [x, i])), first = u => Math.min(...u.ids.map(x => pos.get(x))); let c = 0;
+  U.sort((a, b) => first(a) - first(b)).forEach(u => { const cs = courts.slice(c, c += u.k); u.ids.forEach(x => { out[x.id] = cs; }); }); return out;
+}
 /* ===== エントリーフォームの回答（1人1行で複数種目） ===== */
 const nk = x => String(x == null ? '' : x).normalize('NFKC').trim();
 const CLS = /^(Superior|Advanced|Basic)(?:クラス)?$/i, DAN = /^(有段|有級|段外|[1-9一二三四五]級(?:以上|以下)?|[初二三四五1-5]段(?:以上|以下)?)$/, YES = /^(出場する|出る|参加する|参加|出場|○|〇|◯)$/;
