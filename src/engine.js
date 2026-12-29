@@ -163,18 +163,23 @@ function standings(ev, g, ids, ms, o) {
 
 const courtList = s => [...new Set(String(s || '').normalize('NFKC').replace(/コート/g, '').replace(/(\d+)\s*(?:-|~|〜|–|—|−|ー|から)\s*(\d+)/g, (m, a, b) => +a < +b && b - a < 40 ? Array.from({ length: b - a + 1 }, (_, i) => +a + i).join() : m).split(/[,、，\s]+/).filter(Boolean))];
 /* コートは、表を上から均等に分けて割り当てる。決勝などは先頭のコート */
+/* 相打ち（両者負け）。両者失格（both）と違い、ダブルの勝者側では2人とも敗者側に回る */
+const isAi = r => !!r && (r.kind === 'ai' || r.kind === 'both' && r.memo === '相打ち');
+/* ダブルの相打ち：2人のうち1人（表の上側）はその試合の敗者の枠へ、もう1人（m.g）は、相手が不戦で上がって空いた次の試合の敗者の枠へ入る。
+   勝者側決勝の相打ちだけは枠が残らないので、もう1人は決勝で待つ。このとき2人とも1敗なので再戦はない（lone） */
 function solve(ev) {
   const o = { ...DEF_OPT, ...ev.opt }, ms = build(ev), by = {}, stale = [], st = {}, res = ev.res || {};
   const side = s => { if (s.t === 'P') return s.id; if (s.t === 'G') { const T = st[s.g] || (st[s.g] = standings(ev, s.g, ev.groups[s.g.length > 1 ? +s.g.slice(1) - 1 : s.g.charCodeAt(0) - 65], ms, o)); if (!T.done) return undefined; const x = T.rows[s.r - 1]; return x && !x.open ? x.id : undefined; } const m = by[s.m]; return s.t === 'W' ? m.w : m.l; };
   const cs = courtList(o.courts);
   for (const m of ms) {
-    by[m.k] = m; m.auto = cs.length ? cs[m.sec === 'G' ? m.gi % cs.length : Math.floor((m.fr || 0) * cs.length)] : ''; m.pa = side(m.a); m.pb = side(m.b); m.w = m.l = undefined; const r = res[m.k]; m.res = null; m.court = (r && r.court) || m.auto;
-    if (m.cond) { const c = by[m.cond]; if (c.st === 'wait' || c.st === 'ready') { m.st = 'wait'; m.pa = m.pb = undefined; if (r && r.kind) stale.push(m.k); continue; } if (c.st !== 'done' || c.w !== c.pb) { m.st = 'skip'; if (r && r.kind) stale.push(m.k); continue; } }
+    by[m.k] = m; m.auto = cs.length ? cs[m.sec === 'G' ? m.gi % cs.length : Math.floor((m.fr || 0) * cs.length)] : ''; m.pa = side(m.a); m.pb = side(m.b); m.w = m.l = undefined; m.g2 = null; const r = res[m.k]; m.res = null; m.court = (r && r.court) || m.auto;
+    if (m.k === 'F-1' && m.pa === null && m.a.t === 'W' && by[m.a.m].g2) { m.pa = by[m.a.m].g2; m.lone = true; }
+    if (m.cond) { const c = by[m.cond]; if (c.lone) { m.st = 'skip'; if (r && r.kind) stale.push(m.k); continue; } if (c.st === 'wait' || c.st === 'ready') { m.st = 'wait'; m.pa = m.pb = undefined; if (r && r.kind) stale.push(m.k); continue; } if (c.st !== 'done' || c.w !== c.pb) { m.st = 'skip'; if (r && r.kind) stale.push(m.k); continue; } }
     const ok = r && r.kind && m.pa && m.pb && r.a === m.pa && r.b === m.pb;
     if (r && r.kind && !ok) stale.push(m.k);
     if (m.pa === undefined || m.pb === undefined) m.st = 'wait';
-    else if (!m.pa || !m.pb) { m.st = 'auto'; m.w = m.pa || m.pb || null; m.l = null; }
-    else if (ok) { m.st = 'done'; m.res = r; if (r.kind === 'draw' || r.kind === 'both') m.w = m.l = null; else { m.w = r.w; m.l = r.w === m.pa ? m.pb : m.pa; } }
+    else if (!m.pa || !m.pb) { m.st = 'auto'; m.w = m.pa || m.pb || null; const q = m.sec === 'W' && ev.fmt === 'double' ? [m.a, m.b].map(s => s.t === 'W' && by[s.m].g2).filter(Boolean) : []; m.l = q[0] || null; m.g2 = q[1] || null; }
+    else if (ok) { m.st = 'done'; m.res = r; if (isAi(r) && m.sec === 'W' && ev.fmt === 'double') { m.w = null; m.l = m.pa; m.g2 = m.pb; } else if (r.kind === 'draw' || r.kind === 'both' || r.kind === 'ai') m.w = m.l = null; else { m.w = r.w; m.l = r.w === m.pa ? m.pb : m.pa; } }
     else m.st = 'ready';
   }
   if (ev.groups) ev.groups.forEach((ids, i) => { const g = gname(i); if (!st[g]) st[g] = standings(ev, g, ids, ms, o); });
