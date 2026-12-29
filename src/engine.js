@@ -161,7 +161,7 @@ function standings(ev, g, ids, ms, o) {
   return { rows, done, total: mine.length, fin: fin.length };
 }
 
-const courtList = s => String(s || '').normalize('NFKC').split(/[,、，\s]+/).map(x => x.replace(/コート$/, '')).filter(Boolean);
+const courtList = s => [...new Set(String(s || '').normalize('NFKC').replace(/コート/g, '').replace(/(\d+)\s*(?:-|~|〜|–|—|−|ー|から)\s*(\d+)/g, (m, a, b) => +a < +b && b - a < 40 ? Array.from({ length: b - a + 1 }, (_, i) => +a + i).join() : m).split(/[,、，\s]+/).filter(Boolean))];
 /* コートは、表を上から均等に分けて割り当てる。決勝などは先頭のコート */
 function solve(ev) {
   const o = { ...DEF_OPT, ...ev.opt }, ms = build(ev), by = {}, stale = [], st = {}, res = ev.res || {};

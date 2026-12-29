@@ -30,3 +30,6 @@ console.log(JSON.stringify(P('区分,種目,大学名,選手番号,氏名,ふり
 console.log(JSON.stringify(P('愛媛大学wa089加形太郎\n東洋大学tf100高橋次郎(ak1)\n').list));console.log(JSON.stringify(P('早稲田大学,tb001,甲野\n明治大学,tc002,乙川').list));console.log(P('山田\n鈴木').list.length, P('姓,名,所属\n山,田,X大').list[0].name);
 const sj=Buffer.from([0x8e,0x81,0x96,0xbc,0x0a,0x8e,0x52,0x93,0x63]);console.log(E.decodeText(sj));
 console.log('OK');
+;{const E=new Function(require('fs').readFileSync(__dirname+'/engine.js','utf8')+';return{courtList,solve,drawEvent,DEF_OPT}')(),A=require('assert');
+for(const s of['1-4','１－４','1〜4','1～4コート','1コートから4コート','1,2,3-4'])A.equal(E.courtList(s).join(),'1,2,3,4',s);A.equal(E.courtList('3、5 A').join(),'3,5,A');A.equal(E.courtList('4-1').join(),'4-1');A.equal(E.courtList('').length,0);
+const ev={fmt:'single',opt:{...E.DEF_OPT,courts:'1-4'},players:Array.from({length:54},(_,i)=>({id:'p'+i,name:'n'+i,univ:'u'+i%9,no:'',seed:i<8?i+1:0})),res:{},man:{}};Object.assign(ev,E.drawEvent(ev));const s=E.solve(ev),c={};s.order.forEach(m=>{const k=m.label||m.r;(c[k]=c[k]||{})[m.court]=(c[k][m.court]||0)+1});console.log('54人・1-4コート',JSON.stringify(c));}
