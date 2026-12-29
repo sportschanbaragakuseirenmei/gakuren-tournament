@@ -161,7 +161,7 @@ function standings(ev, g, ids, ms, o) {
   return { rows, done, total: mine.length, fin: fin.length };
 }
 
-const courtList = s => [...new Set(String(s || '').normalize('NFKC').replace(/コート/g, '').replace(/(\d+)\s*(?:-|~|〜|–|—|−|ー|から)\s*(\d+)/g, (m, a, b) => +a < +b && b - a < 40 ? Array.from({ length: b - a + 1 }, (_, i) => +a + i).join() : m).split(/[,、，\s]+/).filter(Boolean))];
+const courtList = s => [...new Set(String(s || '').normalize('NFKC').replace(/コート/g, '').replace(/第(?=\d)/g, '').replace(/(\d+)\s*(?:-|~|〜|–|—|−|ー|から)\s*(\d+)/g, (m, a, b) => +a < +b && b - a < 40 ? Array.from({ length: b - a + 1 }, (_, i) => +a + i).join() : m).split(/[,、，\s]+/).filter(Boolean))];
 /* コートは、表を上から均等に分けて割り当てる。決勝などは先頭のコート */
 /* 相打ち（両者負け）。両者失格（both）と違い、ダブルの勝者側では2人とも敗者側に回る */
 const isAi = r => !!r && (r.kind === 'ai' || r.kind === 'both' && r.memo === '相打ち');
