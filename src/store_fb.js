@@ -28,7 +28,7 @@ function fbStore(cfg, H) {
     watch(m) { if (m === cur || !S.role) return; cur = m; if (off) off(); off = null; raw = {}; seen = {}; H.events({}); if (!m) return; const r = db.ref('events/' + m), f = r.on('value', s => { raw = s.val() || {}; apply(); later(); }, () => H.note('種目を読み込めませんでした。ページを開き直してください。')); off = () => r.off('value', f); },
     login: (role, pw) => auth.signInWithEmailAndPassword(role === 'admin' ? 'unei@example.com' : 'kakari@example.com', pw), logout: () => auth.signOut(),
     // スプレッドシートを読むときだけ、別にGoogleの許可をもらう
-    async google() { const a = firebase.apps.find(x => x.name === 'sheets') || firebase.initializeApp(cfg, 'sheets'), p = new firebase.auth.GoogleAuthProvider(); p.addScope('https://www.googleapis.com/auth/spreadsheets.readonly'); const r = await a.auth().signInWithPopup(p); a.auth().signOut(); return r.credential.accessToken; },
+    async google() { const a = firebase.apps.find(x => x.name === 'sheets') || firebase.initializeApp(cfg, 'sheets'), p = new firebase.auth.GoogleAuthProvider(); p.addScope('https://www.googleapis.com/auth/spreadsheets.readonly'); p.setCustomParameters({ prompt: 'select_account' }); const r = await a.auth().signInWithPopup(p); a.auth().signOut(); return { token: r.credential.accessToken, email: (r.user && r.user.email) || '' }; },
     pending: () => q.length + lost };
   db.ref('.info/connected').on('value', s => { on = !!s.val(); H.net(on, q.length + lost); if (on) flush(); });
   let mo = null; auth.onAuthStateChanged(u => { S.role = u ? ROLE[u.email] || '' : ''; if (mo) db.ref('meets').off('value', mo); mo = null; if (off) off(); off = null; cur = null; raw = {}; H.meets({}); H.events({}); if (!S.role) { got = true; H.ready(true); return H.render(); }
