@@ -478,7 +478,7 @@ window.FB_CONFIG = {"apiKey":"AIzaSyD-0D2rII6dwT6CDgNx43evLFBbhH4idG4","authDoma
    大会ごとに v-<code>@example.com や k-<code>@example.com のログインを作り、その大会だけを使えるようにする */
 function fbStore(cfg, H, kind = '', code = '') {
   const mailOf = (k, c) => k + '-' + c + '@example.com', only = code.split('-')[0], NODE = { v: 'pub', k: 'staff' };
-  const app = firebase.initializeApp(cfg, kind ? 'page-' + kind : undefined), // 選手とコート係の画面は、同じ端末の運営のログインと分ける
+  const app = firebase.initializeApp(cfg, kind ? 'page-' + kind + '-' + code : undefined), // ログインはURLごとに分ける。同じ名前だと、別のURLを開いたタブどうしでログアウトさせ合う
      auth = app.auth(), db = app.database(); if (window.FB_EMU) { auth.useEmulator('http://127.0.0.1:' + FB_EMU.auth, { disableWarnings: true }); db.useEmulator('127.0.0.1', FB_EMU.db); }
   const MAIL = kind ? mailOf(kind, code) : 'unei@example.com', ROLE = { [MAIL]: { v: 'view', k: 'court' }[kind] || 'admin' }, QK = 'gakurenTBq/' + (code || 'unei') + '/', me = sessionStorage.tbTab || (sessionStorage.tbTab = Math.random().toString(36).slice(2));
   db.goOffline(); // 同時接続の枠（無料は100台）を使うのは、運営とコート係だけにする
@@ -503,7 +503,7 @@ function fbStore(cfg, H, kind = '', code = '') {
   const V = { at: () => at, async pull(ev) { if (busy || S.role !== 'view') return; busy = true; const id = only; try {
       if (ev && cur && raw[ev]) { const r = await get('events/' + id + '/' + ev); if (r) raw[ev] = r; else delete raw[ev]; }
       else { const p = await get('pub/' + id), r = await get('events/' + id) || {}; H.meets(p ? { [id]: P(p.i) || {} } : {}); cur = id; raw = r; }
-      apply(); at = Date.now(); H.note(''); } catch (e) { if (/^40[13]$/.test(e.message)) { H.meets({}); raw = {}; cur = null; H.events({}); at = Date.now(); H.note(''); } else H.note('最新の内容を読めませんでした。通信を確認して「最新にする」を押してください。'); } H.ready(true); busy = false; H.render(); } };
+      apply(); at = Date.now(); H.note(''); } catch (e) { if (/^40[13]$/.test(e.message)) { H.meets({}); raw = {}; cur = null; H.events({}); at = Date.now(); H.note(''); } else if (S.role) H.note('最新の内容を読めませんでした。通信を確認して「最新にする」を押してください。'); } H.ready(true); busy = false; H.render(); } };
   const info = o => JSON.stringify({ name: o.name || '', date: o.date || '', made: o.made || 0 });
   const S = { kind: 'fb', role: '', view: V,
     put(c, id) { const o = JSON.parse(JSON.stringify(H.bag(c)[id])); if (c === 'meets') return wr(db.ref('meets/' + id).set(pack(o))); const { res, ...f } = o; q = q.filter(x => x.e !== id); return wr(db.ref('events/' + o.meet + '/' + id).set({ f: pack(f), res: pack(res || {}) })); },
