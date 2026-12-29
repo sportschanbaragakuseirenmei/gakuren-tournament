@@ -158,7 +158,7 @@ function render() {
   if (store.kind === 'fb' && !store.role) { $('#app').className = 'solo'; $('#meet').hidden = $('#b-new').hidden = $('#b-court').hidden = $('#b-out').hidden = true; if (!$('#lg')) $('#main').innerHTML = vLogin(); return; }
   if (!meets[V.meet]) V.meet = Object.keys(meets).sort((x, y) => (meets[y].made || 0) - (meets[x].made || 0))[0] || '';
   store.watch(V.meet); if (V.ev && !evs[V.ev]) { if (store.kind === 'local' || Object.keys(evs).length) V.ev = ''; }
-  const adm = canEdit(); $('#b-new').hidden = !adm; $('#b-court').hidden = !V.meet; $('#b-out').hidden = store.kind !== 'fb'; if (viewer()) { $('#b-court').hidden = true; if (V.page === 'court') V.page = 'home'; } else if (!adm && !V.ev && !V.page) V.page = 'court';
+  const adm = canEdit(); if (adm) fixKihon(); $('#b-new').hidden = !adm; $('#b-court').hidden = !V.meet; $('#b-out').hidden = store.kind !== 'fb'; if (viewer()) { $('#b-court').hidden = true; if (V.page === 'court') V.page = 'home'; } else if (!adm && !V.ev && !V.page) V.page = 'court';
   const ms = Object.entries(meets).sort(([, x], [, y]) => (y.made || 0) - (x.made || 0)), sl = $('#meet');
   sl.hidden = !ms.length; sl.innerHTML = ms.map(([id, m]) => `<option value="${esc(id)}" ${id === V.meet ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
   const L = list(), app = $('#app'); app.className = !V.meet ? 'solo' : V.ev || V.page ? 'det' : '';
@@ -283,6 +283,8 @@ function vGo(ev, s) {
 }
 /* 基本動作（団体も）には決まり手も相打ちもない */
 const noWaza = ev => /基本動作/.test(ev.name);
+/* 基本動作の決勝は1本勝負。前に作った種目も1度だけ直す（kf：確認済みの印。後から手で変えた設定は残す）。決勝の結果があれば変えない */
+const fixKihon = () => list().forEach(([id, e]) => { const o = e.opt || {}; if (!noWaza(e) || o.kf) return; const done = drawn(e) && S(id, e).ms.some(m => m.st === 'done' && /^決勝/.test(m.label)); patch('events', id, { opt: { kf: 1, ...(done || o.needF !== 2 ? {} : { needF: 1 }) } }); });
 const KIND = { fusen: '不戦勝', shikkaku: '失格', both: '両者失格', ai: '相打ち', draw: '引き分け' }, memoOf = r => isAi(r) ? ['相打ち', r.memo === '相打ち' ? '' : r.memo].filter(Boolean).join(' ') : r ? [KIND[r.kind], r.memo].filter(Boolean).join(' ') : '';
 function vBracket(ev, s) {
   const W = 236, H = 80, GY = 18, GX = 46, X0 = 24, out = [], paths = [], pos = {}; let bottom = 0, right = 0;
@@ -406,7 +408,7 @@ const RH = ['種目', '試合番号', '回戦', 'コート', '上側_大学', '�
 const pickFile = (acc, f) => { const i = $('#file'); i.accept = acc; i.value = ''; i.onchange = () => i.files[0] && f(i.files[0]); i.click(); };
 const setRows = (rows, text) => { if (!rows.length) return toast('読み取れる行がありませんでした。'); imp = { ...imp, rows, text: text || '', ...guessColumns(rows) }; render(); };
 const readCSV = async f => { const b = await f.arrayBuffer(); if (/\.xlsx$/i.test(f.name) || new Uint8Array(b, 0, 2).join() === '80,75') { let s; try { s = await readXlsx(b); } catch (e) { return toast('このExcelファイルは読めませんでした。「.xlsx」の形式で保存し直してください。'); } return gotSheets(s, { title: f.name }); } const rows = parseCSV(decodeText(b)); gotSheets([{ name: f.name, rows }], { title: f.name }); };
-const newEv = (name, players, ord, fmt = 'single', opt = {}) => ({ meet: V.meet, name, ord, fmt, opt: { ...DEF_OPT, ...opt }, players: players.map(p => ({ id: 'p' + uid(), name: p.name, univ: p.univ || '', no: p.no || '', seed: p.seed || 0, grp: p.grp || '', ...(p.pt ? { pt: p.pt } : {}), ...(p.mem ? { mem: p.mem } : {}), ...(p.src ? { src: 1 } : {}) })), slots: null, groups: null, res: {}, man: {} });
+const newEv = (name, players, ord, fmt = 'single', opt = {}) => ({ meet: V.meet, name, ord, fmt, opt: { ...DEF_OPT, ...(noWaza({ name }) ? { needF: 1, kf: 1 } : {}), ...opt }, players: players.map(p => ({ id: 'p' + uid(), name: p.name, univ: p.univ || '', no: p.no || '', seed: p.seed || 0, grp: p.grp || '', ...(p.pt ? { pt: p.pt } : {}), ...(p.mem ? { mem: p.mem } : {}), ...(p.src ? { src: 1 } : {}) })), slots: null, groups: null, res: {}, man: {} });
 const doDraw = id => { const ev = copy(evs[id]); Object.assign(ev, drawEvent(ev), { res: {}, man: {} }); put('events', id, ev); };
 async function restore(f) {
   let j; try { j = JSON.parse(await f.text()); if (j.app !== 'gakurenTB' || !j.meet || !Array.isArray(j.events)) throw 0; } catch (e) { return toast('このアプリの控えファイルではありません。'); }
