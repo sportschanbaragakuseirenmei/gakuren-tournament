@@ -6,7 +6,7 @@
     },
     "events": {
       "$meet": {
-        ".read": "auth != null && (auth.token.email === 'unei@example.com' || auth.token.email === 'kakari@example.com')",
+        ".read": "auth != null && (auth.token.email === 'unei@example.com' || auth.token.email === 'kakari@example.com') || (auth != null && auth.token.email === 'senshu@example.com' && root.child('pub').child($meet).exists())",
         ".write": "auth != null && auth.token.email === 'unei@example.com'",
         "$ev": {
           "res": {
@@ -17,6 +17,10 @@
           }
         }
       }
+    },
+    "pub": {
+      ".read": "auth != null && (auth.token.email === 'unei@example.com' || auth.token.email === 'kakari@example.com' || auth.token.email === 'senshu@example.com')",
+      ".write": "auth != null && auth.token.email === 'unei@example.com'"
     }
   }
 }

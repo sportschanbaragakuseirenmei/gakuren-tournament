@@ -441,7 +441,8 @@ window.FB_CONFIG = {"apiKey":"AIzaSyD-0D2rII6dwT6CDgNx43evLFBbhH4idG4","authDoma
    結果は1試合ずつ「見ていた内容から変わっていなければ書く」。送れない間は端末に残し、つながったら送る。 */
 function fbStore(cfg, H) {
   const app = firebase.initializeApp(cfg), auth = app.auth(), db = app.database(); if (window.FB_EMU) { auth.useEmulator('http://127.0.0.1:' + FB_EMU.auth, { disableWarnings: true }); db.useEmulator('127.0.0.1', FB_EMU.db); }
-  const ROLE = { 'unei@example.com': 'admin', 'kakari@example.com': 'court' }, QK = 'gakurenTBq/', me = sessionStorage.tbTab || (sessionStorage.tbTab = Math.random().toString(36).slice(2));
+  const ROLE = { 'unei@example.com': 'admin', 'kakari@example.com': 'court', 'senshu@example.com': 'view' }, MAIL = r => Object.keys(ROLE).find(k => ROLE[k] === r), QK = 'gakurenTBq/', me = sessionStorage.tbTab || (sessionStorage.tbTab = Math.random().toString(36).slice(2));
+  db.goOffline(); // 同時接続の枠（無料は100台）を使うのは、運営とコート係だけにする
   let q = [], cur = null, off = null, on = false, raw = {}, seen = {}, tick = 0, lost = 0, got = false;
   try { Object.keys(localStorage).filter(k => k.startsWith(QK)).forEach(k => { q.push(...JSON.parse(localStorage[k])); localStorage.removeItem(k); }); } catch (e) {}
   const keep = () => { try { if (q.length) localStorage[QK + me] = JSON.stringify(q.map(({ go, ...o }) => o)); else localStorage.removeItem(QK + me); } catch (e) {} H.net(on, q.length + lost); };
@@ -451,25 +452,34 @@ function fbStore(cfg, H) {
   // 届いた内容に、まだ送れていない自分の入力を重ねて画面に出す
   const apply = () => { const out = {}; for (const id in raw) { const e = raw[id] || {}; if (!e.f) continue; const s = seen[id] = seen[id] || {}, o = { res: {} }, g = (k, v) => { const c = s[k]; return c && c[0] === v ? c[1] : (s[k] = [v, P(v)])[1]; }; for (const k in e.f) o[k] = g('f/' + k, e.f[k]); for (const k in e.res || {}) o.res[k] = g('r/' + k, e.res[k]); out[id] = JSON.parse(JSON.stringify(o)); }
     q.forEach(o => { if (o.m === cur && out[o.e]) out[o.e].res[o.k] = P(o.v); }); H.events(out); };
-  const wr = p => { lost++; keep(); return p.catch(e => { H.note(/PERMISSION/i.test(e.code || e.message) ? '保存できませんでした。この操作は「運営」でログインすると行えます。' : '保存できませんでした。通信を確認して、もう一度行ってください。'); }).then(() => { lost--; keep(); }); };
+  const wr = p => { lost++; keep(); return p.catch(e => { if (e && e.code === 'quiet') return; H.note(/PERMISSION/i.test(e.code || e.message) ? '保存できませんでした。この操作は「運営」でログインすると行えます。' : '保存できませんでした。通信を確認して、もう一度行ってください。'); }).then(() => { lost--; keep(); }); };
   const flush = () => { if (!on || !S.role) return; const busy = new Set(); for (const o of q) { const id = o.m + '/' + o.e + '/' + o.k; if (busy.has(id)) continue; busy.add(id); if (o.go) continue; o.go = true;
     db.ref('events/' + o.m + '/' + o.e + '/res/' + o.k).transaction(c => c === null || c === o.b ? o.v : undefined, null, false).then(r => { const c = r.snapshot.val(); q = q.filter(x => x !== o); 
       if (!r.committed && c !== o.v) { q = q.filter(x => x.m !== o.m || x.e !== o.e || x.k !== o.k); H.conflict(o, P(c)); } else if (o.b !== null && o.m === cur && raw[o.e]) (raw[o.e].res = raw[o.e].res || {})[o.k] = c;
       keep(); if (o.m === cur) { apply(); later(); } flush(); }, e => { o.go = false; if (/permission/i.test(e.code || e.message)) { q = q.filter(x => x !== o); H.note('結果を保存できませんでした。種目が消されたか、ログインが切れています。'); keep(); apply(); later(); } else setTimeout(flush, 1500); }); } };
-  const S = { kind: 'fb', role: '',
+  /* 選手・観覧：つなぎっぱなしにせず、開いたときと更新のときだけ読む */
+  const base = window.FB_EMU ? ['http://127.0.0.1:' + FB_EMU.db, 'ns=' + new URL(cfg.databaseURL).hostname.split('.')[0] + '&'] : [cfg.databaseURL.replace(/\/$/, ''), ''];
+  const get = async p => { const r = await fetch(`${base[0]}/${p}.json?${base[1]}auth=${await auth.currentUser.getIdToken()}`); if (!r.ok) throw Error(r.status); return r.json(); };
+  let at = 0, busy = false;
+  const V = { at: () => at, async pull(ev) { if (busy || S.role !== 'view') return; busy = true; try {
+      if (ev && cur && raw[ev]) { const m = cur, r = await get('events/' + m + '/' + ev); if (m === cur) { if (r) raw[ev] = r; else delete raw[ev]; } }
+      else { const v = await get('pub') || {}, o = {}; for (const id in v) o[id] = P(v[id]) || {}; H.meets(o); H.ready(true); if (cur && o[cur]) { const m = cur, r = await get('events/' + m) || {}; if (m === cur) raw = r; } else if (cur) raw = {}; }
+      if (cur) apply(); at = Date.now(); H.note(''); } catch (e) { H.ready(true); H.note('最新の内容を読めませんでした。通信を確認して「最新にする」を押してください。'); } busy = false; H.render(); } };
+  const pub = (id, o) => db.ref('pub/' + id).set(o.pub ? JSON.stringify({ name: o.name || '', date: o.date || '', made: o.made || 0 }) : null);
+  const S = { kind: 'fb', role: '', view: V,
     put(c, id) { const o = JSON.parse(JSON.stringify(H.bag(c)[id])); if (c === 'meets') return wr(db.ref('meets/' + id).set(pack(o))); const { res, ...f } = o; q = q.filter(x => x.e !== id); return wr(db.ref('events/' + o.meet + '/' + id).set({ f: pack(f), res: pack(res || {}) })); },
-    patch(c, id, d) { const o = H.bag(c)[id]; if (c === 'meets') return wr(db.ref('meets/' + id).update(pack(d))); const { res, ...f } = d, r = raw[id] && raw[id].res || {};
+    patch(c, id, d) { const o = H.bag(c)[id]; if (c === 'meets') return wr(('pub' in d || o.pub ? pub(id, o).catch(e => { H.note('選手に見せる設定を保存できませんでした。データベースのルールを新しいものに貼り替えてください。'); throw { code: 'quiet' }; }) : Promise.resolve()).then(() => db.ref('meets/' + id).update(pack(d)))); const { res, ...f } = d, r = raw[id] && raw[id].res || {};
       if (Object.keys(f).length) { const u = {}; for (const k in f) u[k] = JSON.stringify(o[k]); wr(db.ref('events/' + o.meet + '/' + id + '/f').update(u)); }
       for (const k in res || {}) { const v = JSON.stringify(o.res[k]), L = q.filter(x => x.e === id && x.k === k), l = L[L.length - 1]; if (l && !l.go) l.v = v; else q.push({ m: o.meet, e: id, k, b: l ? l.v : r[k] === undefined ? null : r[k], v }); }
       keep(); flush(); },
-    del(c, id, o) { q = q.filter(x => x.e !== id); return wr(db.ref(c === 'meets' ? 'meets/' + id : 'events/' + o.meet + '/' + id).remove()); },
-    watch(m) { if (m === cur || !S.role) return; cur = m; if (off) off(); off = null; raw = {}; seen = {}; H.events({}); if (!m) return; const r = db.ref('events/' + m), f = r.on('value', s => { raw = s.val() || {}; apply(); later(); }, () => H.note('種目を読み込めませんでした。ページを開き直してください。')); off = () => r.off('value', f); },
-    login: (role, pw) => auth.signInWithEmailAndPassword(role === 'admin' ? 'unei@example.com' : 'kakari@example.com', pw), logout: () => auth.signOut(),
+    del(c, id, o) { q = q.filter(x => x.e !== id); if (c === 'meets' && o && o.pub) wr(pub(id, {})); return wr(db.ref(c === 'meets' ? 'meets/' + id : 'events/' + o.meet + '/' + id).remove()); },
+    watch(m) { if (m === cur || !S.role) return; cur = m; if (off) off(); off = null; raw = {}; seen = {}; H.events({}); if (!m) return; if (S.role === 'view') { busy = false; return V.pull(); } const r = db.ref('events/' + m), f = r.on('value', s => { raw = s.val() || {}; apply(); later(); }, () => H.note('種目を読み込めませんでした。ページを開き直してください。')); off = () => r.off('value', f); },
+    login: (role, pw) => auth.signInWithEmailAndPassword(MAIL(role), pw), logout: () => auth.signOut(),
     // スプレッドシートを読むときだけ、別にGoogleの許可をもらう
     async google() { const a = firebase.apps.find(x => x.name === 'sheets') || firebase.initializeApp(cfg, 'sheets'), p = new firebase.auth.GoogleAuthProvider(); p.addScope('https://www.googleapis.com/auth/spreadsheets.readonly'); p.setCustomParameters({ prompt: 'select_account' }); const r = await a.auth().signInWithPopup(p); a.auth().signOut(); return { token: r.credential.accessToken, email: (r.user && r.user.email) || '' }; },
     pending: () => q.length + lost };
-  db.ref('.info/connected').on('value', s => { on = !!s.val(); H.net(on, q.length + lost); if (on) flush(); });
-  let mo = null; auth.onAuthStateChanged(u => { S.role = u ? ROLE[u.email] || '' : ''; if (mo) db.ref('meets').off('value', mo); mo = null; if (off) off(); off = null; cur = null; raw = {}; H.meets({}); H.events({}); if (!S.role) { got = true; H.ready(true); return H.render(); }
+  db.ref('.info/connected').on('value', s => { on = !!s.val(); H.net(on || !S.role || S.role === 'view', q.length + lost); if (on) flush(); });
+  let mo = null; auth.onAuthStateChanged(u => { S.role = u ? ROLE[u.email] || '' : ''; if (mo) db.ref('meets').off('value', mo); mo = null; if (off) off(); off = null; cur = null; raw = {}; H.meets({}); H.events({}); at = 0; busy = false; if (S.role && S.role !== 'view') db.goOnline(); else db.goOffline(); if (!S.role) { got = true; H.ready(true); return H.render(); } if (S.role === 'view') return V.pull();
     mo = db.ref('meets').on('value', s => { const v = s.val() || {}, o = {}; for (const id in v) { o[id] = {}; for (const k in v[id]) o[id][k] = P(v[id][k]); } H.meets(o); H.ready(true); H.render(); flush(); }, () => H.note('データを読み込めませんでした。ページを開き直してください。')); });
   addEventListener('beforeunload', e => { if (lost) e.preventDefault(); });
   return S;
@@ -509,6 +519,7 @@ function dbStore(db) {
       db.collection('meets').onSnapshot(s => { if (!s.metadata.fromCache) { clearTimeout(t); note(''); } else if (!s.docs.length) return; take('meets', s); first(); }, () => { clearTimeout(t); note('データを読み込めませんでした。ページを開き直してください。'); }); },
     watch(m) { if (m === cur) return; cur = m; if (un) un(); un = null; evs = {}; last.events = null; if (m) un = db.collection('events').where('meet', '==', m).onSnapshot(s => { take('events', s); render(); }, () => note('種目を読み込めませんでした。ページを開き直してください。')); } };
 }
+const viewer = () => !!store && store.role === 'view';
 const canEdit = () => !store || store.kind !== 'fb' || store.role === 'admin';
 const put = (c, id, o) => { bag(c)[id] = o; store.put(c, id); };
 const patch = (c, id, d) => { merge(bag(c)[id], copy(d)); store.patch(c, id, d); };
@@ -536,19 +547,21 @@ function render() {
   if (store.kind === 'fb' && !store.role) { $('#app').className = 'solo'; $('#meet').hidden = $('#b-new').hidden = $('#b-court').hidden = $('#b-out').hidden = true; if (!$('#lg')) $('#main').innerHTML = vLogin(); return; }
   if (!meets[V.meet]) V.meet = Object.keys(meets).sort((x, y) => (meets[y].made || 0) - (meets[x].made || 0))[0] || '';
   store.watch(V.meet); if (V.ev && !evs[V.ev]) { if (store.kind === 'local' || Object.keys(evs).length) V.ev = ''; }
-  const adm = canEdit(); $('#b-new').hidden = !adm; $('#b-court').hidden = !V.meet; $('#b-out').hidden = store.kind !== 'fb'; if (!adm && !V.ev && !V.page) V.page = 'court';
+  const adm = canEdit(); $('#b-new').hidden = !adm; $('#b-court').hidden = !V.meet; $('#b-out').hidden = store.kind !== 'fb'; if (viewer()) { $('#b-court').hidden = true; if (V.page === 'court') V.page = 'home'; } else if (!adm && !V.ev && !V.page) V.page = 'court';
   const ms = Object.entries(meets).sort(([, x], [, y]) => (y.made || 0) - (x.made || 0)), sl = $('#meet');
   sl.hidden = !ms.length; sl.innerHTML = ms.map(([id, m]) => `<option value="${esc(id)}" ${id === V.meet ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
   const L = list(), app = $('#app'); app.className = !V.meet ? 'solo' : V.ev || V.page ? 'det' : '';
-  $('#nav').innerHTML = V.meet ? `${adm ? '<div class="f"><button class="pri" data-a="import">選手を取り込む</button><button class="sm" data-a="evnew">種目を1つ追加</button></div>' : ''}<button data-a="court" aria-current="${!V.ev && V.page === 'court'}"><b>コートで入力</b></button><button data-a="home" aria-current="${!V.ev && V.page !== 'court'}"><b>大会の全体</b><span class="sub"> ${L.length}種目</span></button>` + L.map(([id, e]) => { const s = drawn(e) ? S(id, e) : null; return `<button data-a="ev" data-id="${esc(id)}" aria-current="${id === V.ev}">${esc(e.name)}<br><span class="sub">${s ? `${s.done}/${s.total}試合${s.ready ? ` ・ 対戦可能 ${s.ready}` : s.total && s.done === s.total ? ' ・ 終了' : ''}` : `${e.players.length}人 ・ 組み合わせ前`}</span>${s ? `<div class="bar"><i style="width:${s.total ? s.done / s.total * 100 : 0}%"></i></div>` : ''}</button>`; }).join('') : '';
+  $('#nav').innerHTML = V.meet ? `${adm ? '<div class="f"><button class="pri" data-a="import">選手を取り込む</button><button class="sm" data-a="evnew">種目を1つ追加</button></div>' : ''}${viewer() ? '' : `<button data-a="court" aria-current="${!V.ev && V.page === 'court'}"><b>コートで入力</b></button>`}<button data-a="home" aria-current="${!V.ev && V.page !== 'court'}"><b>大会の全体</b><span class="sub"> ${L.length}種目</span></button>` + L.map(([id, e]) => { const s = drawn(e) ? S(id, e) : null; return `<button data-a="ev" data-id="${esc(id)}" aria-current="${id === V.ev}">${esc(e.name)}<br><span class="sub">${s ? `${s.done}/${s.total}試合${s.ready ? ` ・ 対戦可能 ${s.ready}` : s.total && s.done === s.total ? ' ・ 終了' : ''}` : `${e.players.length}人 ・ 組み合わせ前`}</span>${s ? `<div class="bar"><i style="width:${s.total ? s.done / s.total * 100 : 0}%"></i></div>` : ''}</button>`; }).join('') : '';
   const M = $('#main'); M.className = '';
-  if (!V.meet) M.innerHTML = adm ? vStart() : '<p>大会はまだありません。運営が大会をつくると、ここに出ます。</p>'; else if (imp) M.innerHTML = vImport(); else if (!V.ev && V.page === 'court') M.innerHTML = vCourt(L); else if (!V.ev || !E()) M.innerHTML = vHome(L); else M.innerHTML = vEvent();
+  if (!V.meet) M.innerHTML = adm ? vStart() : viewer() ? '<p>見られる大会はまだありません。運営が公開すると、ここに出ます。</p>' + fresh() : '<p>大会はまだありません。運営が大会をつくると、ここに出ます。</p>'; else if (imp) M.innerHTML = vImport(); else if (!V.ev && V.page === 'court') M.innerHTML = vCourt(L); else if (!V.ev || !E()) M.innerHTML = vHome(L); else M.innerHTML = vEvent();
   const now = [V.meet, V.ev, V.tab, !!imp, V.page].join(); M.dataset.v = now; M.scrollTop = now === was ? mt : 0;
   const b2 = $('.bk'); if (b2 && pos && pos[2] === b2.dataset.e) { b2.scrollLeft = pos[0]; b2.scrollTop = pos[1]; }
   if (keep) { const e = document.getElementById(keep.id); if (e) { if (keep.d) e.value = keep.v; e.focus({ preventScroll: true }); try { if (keep.s != null) e.setSelectionRange(keep.s, keep.s); } catch (x) {} } }
 }
+const fresh = () => viewer() ? `<div class="row np" style="flex-wrap:nowrap"><span class="sub sp">${store.view.at() ? new Date(store.view.at()).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }) + ` 時点（${V.ev ? 1 : 10}分ごとに更新）` : ''}</span><button class="sm" data-a="pull">最新にする</button></div>` : '';
 function vLogin() {
-  return `<div class="hero" style="max-width:440px"><form id="lg" style="display:grid;gap:16px"><h1 style="font-size:28px">ログイン</h1><div class="fmt" style="grid-template-columns:1fr"><label><input type="radio" name="role" value="court" checked><span><b>コート係</b><br><span class="sub">試合の結果を入力する</span></span></label><label><input type="radio" name="role" value="admin"><span><b>運営</b><br><span class="sub">選手の取り込み、組み合わせの作成、設定もする</span></span></label></div><label class="f">合言葉<input id="pw" type="password" autocomplete="current-password" required></label><button class="pri">ログイン</button><p id="lgx" role="alert" style="color:var(--red)"></p></form></div>`;
+  const first = asView ? 'view' : 'court', opt = (v, l, d) => `<label><input type="radio" name="role" value="${v}" ${v === first ? 'checked' : ''}><span><b>${l}</b><br><span class="sub">${d}</span></span></label>`;
+  return `<div class="hero" style="max-width:440px"><form id="lg" style="display:grid;gap:16px"><h1 style="font-size:28px">ログイン</h1><div class="fmt" style="grid-template-columns:1fr">${opt('view', '選手・観覧', 'トーナメント表と結果を見る')}${opt('court', 'コート係', '試合の結果を入力する')}${opt('admin', '運営', '選手の取り込み、組み合わせの作成、設定もする')}</div><label class="f">合言葉<input id="pw" type="password" autocomplete="current-password" required></label><button class="pri">ログイン</button><p id="lgx" role="alert" style="color:var(--red)"></p></form></div>`;
 }
 /* 自分のコートの試合だけを、全種目からまとめて出す */
 const allCourts = L => [...new Set(L.filter(([, e]) => drawn(e)).flatMap(([id, e]) => S(id, e).order.map(m => m.court)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja', { numeric: true }));
@@ -568,7 +581,7 @@ function vStart() {
 }
 function vHome(L) {
   const m = meets[V.meet], T = L.map(([id, e]) => [id, e, drawn(e) ? S(id, e) : null]), sum = k => T.reduce((t, x) => t + (x[2] ? x[2][k] : 0), 0);
-  return `<div class="row"><button class="back sm" data-a="list">種目一覧</button><div><h2>${esc(m.name)}</h2><p class="sub">${m.date ? esc(m.date) + "　" : ""}${L.length}種目　${sum('done')}/${sum('total')}試合 終了</p></div><span class="sp"></span>${canEdit() ? `${m.sheet ? '<button class="sm" data-a="resync">エントリーを読み直す</button>' : ''}<button class="sm" data-a="meetset">大会の設定</button>` : ''}<button class="sm" data-a="backup">控えを保存</button><button class="sm" data-a="csvall">全結果をCSVで保存</button></div>` +
+  return `<div class="row"><button class="back sm" data-a="list">種目一覧</button><div><h2>${esc(m.name)}</h2><p class="sub">${m.date ? esc(m.date) + "　" : ""}${L.length}種目　${sum('done')}/${sum('total')}試合 終了</p></div><span class="sp"></span>${canEdit() ? `${m.sheet ? '<button class="sm" data-a="resync">エントリーを読み直す</button>' : ''}<button class="sm" data-a="meetset">大会の設定</button>${store.kind === 'fb' ? `<button class="sm" data-a="pub">${m.pub ? '選手に公開中（やめる）' : '選手に公開する'}</button>` : ''}` : ''}${viewer() ? '' : '<button class="sm" data-a="backup">控えを保存</button><button class="sm" data-a="csvall">全結果をCSVで保存</button>'}</div>` + fresh() +
   (L.length ? `${canEdit() && T.some(x => !x[2] && x[1].players.length > 1) ? '<div class="row"><button data-a="drawall">未作成の種目の組み合わせをまとめて作る</button></div>' : ''}<div class="scroll"><table class="evs"><thead><tr><th>種目</th><th>形式</th><th>コート</th><th>人数</th><th>進み具合</th><th>対戦可能</th><th>優勝</th></tr></thead><tbody>${T.map(([id, e, s]) => `<tr><td><button class="txt" style="padding:0;text-align:left" data-a="ev" data-id="${esc(id)}">${esc(e.name)}</button></td><td>${canEdit() && !s ? `<select id="hf-${id}" data-hf="${esc(id)}" aria-label="形式">${Object.entries(FMT).map(([k, v]) => `<option value="${k}" ${k === e.fmt ? 'selected' : ''}>${v[0]}</option>`).join('')}</select>` : `<span class="sub">${FMT[e.fmt][0]}</span>`}</td><td>${canEdit() ? `<input id="hc-${id}" data-hc="${esc(id)}" aria-label="コート" placeholder="例：1-4" value="${esc((e.opt || {}).courts || '')}">` : esc((e.opt || {}).courts || '')}</td><td class="n">${e.players.length}${e.team ? 'チーム' : ''}</td><td>${s ? `<span class="n">${s.done}/${s.total}</span>` : '組み合わせ前'}</td><td class="n">${s ? s.ready || '' : ''}</td><td>${s && s.podium.find(p => p.r === 1) ? (p => `<b>${esc(p.name)}</b> <span class="sub">${esc(p.univ)}</span>`)(pl(e, s.podium.find(p => p.r === 1).id)) : ''}</td></tr>`).join('')}</tbody></table></div>`
   : !canEdit() ? '<p>種目はまだありません。</p>' : `<div class="box"><h3>まず選手を取り込みます</h3><p>エントリーフォームの回答が入ったスプレッドシートを読むと、種目ごとに分けて一度に登録します。Excelのファイルや、氏名だけのCSVでも使えます。</p><div class="row"><button class="pri" data-a="import">選手を取り込む</button><button data-a="evnew">手で種目を追加</button></div></div>`);
 }
@@ -619,14 +632,14 @@ async function gread() {
 function vEvent() {
   const ev = E(), d = drawn(ev), s = d ? S(V.ev, ev) : null, tabs = d ? [['go', '進行'], ['tb', ev.groups ? 'リーグ表' : 'トーナメント表'], ...(ev.fmt === 'leagueko' ? [['ko', '決勝トーナメント']] : []), ['rs', '結果'], ...(canEdit() ? [['pl', '選手'], ['st', '組み合わせと設定']] : [])] : canEdit() ? [['pl', '選手'], ['st', '組み合わせと設定']] : [];
   if (!tabs.length) return `<div class="row"><button class="back sm" data-a="list">種目一覧</button><h2>${esc(ev.name)}</h2></div><p>組み合わせはまだ作られていません。</p>`;
-  if (!tabs.some(t => t[0] === V.tab)) V.tab = d ? 'go' : 'st';
-  const h = `<div class="row"><button class="back sm" data-a="list">種目一覧</button><div><h2>${esc(ev.name)}</h2><p class="sub">${FMT[ev.fmt][0]}　${ev.players.length}${ev.team ? 'チーム' : '人'}${s ? `　${s.done}/${s.total}試合 終了` : ''}</p></div><span class="sp"></span>${solo() && (V.tab === 'tb' || V.tab === 'ko') ? '<button class="sm" data-a="print">印刷</button>' : ''}</div><div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" id="tab-${k}" data-a="tab" data-id="${k}" aria-selected="${k === V.tab}">${l}${k === 'go' && s && s.ready ? ` <span class="n">${s.ready}</span>` : ''}</button>`).join('')}</div>`;
+  if (!tabs.some(t => t[0] === V.tab)) V.tab = d ? viewer() ? 'tb' : 'go' : 'st';
+  const h = `<div class="row"><button class="back sm" data-a="list">種目一覧</button><div><h2>${esc(ev.name)}</h2><p class="sub">${FMT[ev.fmt][0]}　${ev.players.length}${ev.team ? 'チーム' : '人'}${s ? `　${s.done}/${s.total}試合 終了` : ''}</p></div><span class="sp"></span>${solo() && (V.tab === 'tb' || V.tab === 'ko') ? '<button class="sm" data-a="print">印刷</button>' : ''}</div><div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" id="tab-${k}" data-a="tab" data-id="${k}" aria-selected="${k === V.tab}">${l}${k === 'go' && s && s.ready ? ` <span class="n">${s.ready}</span>` : ''}</button>`).join('')}</div>` + fresh();
   if (V.tab === 'tb' && !ev.groups || V.tab === 'ko') { $('#main').className = 'fix'; return h + vBracket(ev, s); }
   return h + { go: vGo, tb: vLeague, rs: vResult, pl: vPlayers, st: vSetup }[V.tab](ev, s);
 }
 function vGo(ev, s) {
   const line = (m, act) => mline(ev, m, act);
-  const btn = (m, l, c) => `<button class="${c}" data-a="m" data-id="${m.k}">${l}</button>`, by = f => s.order.filter(f);
+  const btn = (m, l, c) => viewer() ? '' : `<button class="${c}" data-a="m" data-id="${m.k}">${l}</button>`, by = f => s.order.filter(f);
   let R = by(m => m.st === 'ready'); const W = by(m => m.st === 'wait'), D = by(m => m.st === 'done').sort((a, b) => (b.res.at || 0) - (a.res.at || 0)), cs = [...new Set(R.map(m => m.court).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja', { numeric: true }));
   if (cs.length && V.court) R = R.filter(m => m.court === V.court);
   const tie = ev.groups ? Object.entries(s.st).filter(([, t]) => t.rows.some(r => r.open)).map(x => x[0]) : [];
@@ -658,7 +671,7 @@ function vBracket(ev, s) {
     const memo = m.st === 'auto' ? '不戦' : m.st === 'skip' ? '行わない' : m.res ? memoOf(m.res) : m.court ? m.court + 'コート' : m.need > 1 ? m.need + '本先取' : '';
     out.push(`<button class="k ${m.st}" id="k${m.k}" style="left:${x}px;top:${y}px" data-a="m" data-id="${m.k}"><span class="h"><span class="n">#${m.k}</span><span>${esc(memo)}</span></span>${sd(m.pa, m.a, m.res && m.res.sa)}${sd(m.pb, m.b, m.res && m.res.sb)}</button>`); }
   const w2 = right + 30, h2 = bottom + 30;
-  return `<div class="row np"><span class="sub">赤い枠の試合が対戦できます。押すと結果を入力できます。</span><span class="sp"></span><button class="sm" data-a="zoom" data-id="-1" aria-label="縮小">−</button><span class="n">${Math.round(V.zoom * 100)}%</span><button class="sm" data-a="zoom" data-id="1" aria-label="拡大">＋</button></div><div class="bk" data-e="${esc(V.ev + V.tab)}"><div class="cv" data-w="${w2}" style="width:${w2}px;height:${h2}px;zoom:${V.zoom}"><svg width="${w2}" height="${h2}" fill="none" stroke="light-dark(#999,#666)" stroke-width="1.5">${paths.join('')}</svg>${out.join('')}</div></div>`;
+  return `<div class="row np" style="flex-wrap:nowrap"><span class="sub">${viewer() ? '赤い枠は、これから行う試合です。' : '赤い枠の試合が対戦できます。押すと結果を入力できます。'}</span><span class="sp"></span><button class="sm" data-a="zoom" data-id="-1" aria-label="縮小">−</button><span class="n">${Math.round(V.zoom * 100)}%</span><button class="sm" data-a="zoom" data-id="1" aria-label="拡大">＋</button></div><div class="bk" data-e="${esc(V.ev + V.tab)}"><div class="cv" data-w="${w2}" style="width:${w2}px;height:${h2}px;zoom:${V.zoom}"><svg width="${w2}" height="${h2}" fill="none" stroke="light-dark(#999,#666)" stroke-width="1.5">${paths.join('')}</svg>${out.join('')}</div></div>`;
 }
 function vLeague(ev, s) {
   return ev.groups.map((ids, gi) => { const g = gname(gi), T = s.st[g], ms = s.ms.filter(m => m.sec === 'G' && m.g === g), R = Object.fromEntries(T.rows.map(r => [r.id, r]));
@@ -780,7 +793,8 @@ const ACT = {
   slot: async x => { const id = V.ev; const key = E().groups ? x : +x; if (sel === null) { sel = key; return render(); } const a = sel; sel = null; if (a === key) return render(); const t = copy(E());
     if (t.groups) { const [g, i] = a.split(':').map(Number), [h, j] = key.split(':').map(Number); [t.groups[g][i], t.groups[h][j]] = [t.groups[h][j], t.groups[g][i]]; } else [t.slots[a], t.slots[key]] = [t.slots[key], t.slots[a]];
     const st = solve(t).stale; if (st.length && !await ask('結果も消えます', `組み合わせが変わるため、${st.map(k => '#' + esc(k)).join('、')} の結果を消します。`, '入れ替える')) return render(); patch('events', id, { ...(t.groups ? { groups: t.groups } : { slots: t.slots }), res: wipe(st) }); render(); },
-  m: (k, e) => openMatch(k, e || V.ev), undo: () => { if (undo && evs[undo.id]) { patch('events', undo.id, { res: undo.res }); undo = null; render(); toast('元に戻しました。', 3000); } },
+  m: (k, e) => { if (!viewer()) openMatch(k, e || V.ev); }, pull: () => { if (Date.now() - store.view.at() < 5000) return toast('最新の内容です。', 3000); store.view.pull(V.ev); },
+  pub: async () => { const m = meets[V.meet], id = V.meet; if (!await ask(m.pub ? '選手に見せるのをやめる' : '選手に公開する', m.pub ? '「選手・観覧」で入った人から、この大会が見えなくなります。' : '「選手・観覧」の合言葉で入った人が、この大会のトーナメント表と結果を見られるようになります。氏名・大学・選手番号も見えます。', m.pub ? 'やめる' : '公開する', false)) return; patch('meets', id, { pub: !m.pub }); render(); }, undo: () => { if (undo && evs[undo.id]) { patch('events', undo.id, { res: undo.res }); undo = null; render(); toast('元に戻しました。', 3000); } },
   tie: g => { const id = V.ev, ev = E(), T = S(id, ev).st[g], o = T.rows.filter(r => r.tied).map(r => r.id), d = dlg(`<h2>${g}組の順位を決める</h2><p class="sub">決定戦や抽選の結果に合わせて並べ、上から順に上位とします。勝ち点などの成績に差がある選手の順番は変わりません。</p><div id="tl" class="ms"></div><div class="row"><span class="sp"></span><button value="n">やめる</button><button type="button" class="pri" data-ok>この順位にする</button></div>`), sh = () => { d.querySelector('#tl').innerHTML = o.map((p, i) => `<div class="row"><span class="n">${i + 1}</span><div class="sp">${who(ev, p)}</div><button type="button" class="sm" data-up="${i}" ${i ? '' : 'disabled'}>上へ</button></div>`).join(''); }; sh();
     d.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.up) { const i = +b.dataset.up; [o[i - 1], o[i]] = [o[i], o[i - 1]]; sh(); } if ('ok' in b.dataset) { d.close(); applyMan(id, g, o); } }; },
   zoom: z => { const L = [.4, .5, .65, .8, 1, 1.25], i = L.reduce((b, v, j) => Math.abs(v - V.zoom) < Math.abs(L[b] - V.zoom) ? j : b, 0); V.zoom = L[Math.max(0, Math.min(L.length - 1, i + +z))]; render(); },
@@ -813,7 +827,9 @@ addEventListener('beforeprint', () => { const c = $('.cv'); if (c) c.style.zoom 
 const clash = []; async function onClash(o, now) { clash.push([o, now]); if (clash.length > 1) return; while (clash.length) { const [o, now] = clash[0], mine = JSON.parse(o.v), nap = () => new Promise(r => setTimeout(r, 400)); for (let i = 0; i < 15 && !evs[o.e]; i++) await nap(); while ($('#dlg').open) await nap(); const ev = evs[o.e];
   if (ev && o.m === V.meet && mine.kind && sig(mine) !== sig(now)) { if (await ask('別の端末で先に入力されていました', `${esc(ev.name)} #${esc(o.k)} は「${esc(resText(ev, now))}」として保存されています。自分の入力（${esc(resText(ev, mine))}）は保存していません。`, '自分の入力に変える')) await saveResult(o.e, o.k, { a: mine.a, b: mine.b, w: mine.w, sa: mine.sa, sb: mine.sb, kind: mine.kind, memo: mine.memo }, mine.court); } else if (sig(mine) !== sig(now)) toast(`#${esc(o.k)} は別の端末で先に変わっていたため、自分の変更は保存していません。`, 9000);
   clash.shift(); } }
+setInterval(() => { if (viewer() && !document.hidden && Date.now() - store.view.at() > (V.ev ? 58000 : 600000)) store.view.pull(V.ev); }, 5000); // 一覧は全種目を読むので間隔をあけ、通信量をおさえる
 try { V.my = localStorage.gakurenTBmy || ''; } catch (e) {}
+const asView = new URLSearchParams(location.search).has('view');
 { const c = new URLSearchParams(location.search).get('court'); if (c) { V.my = c; V.page = 'court'; V.ev = ''; } }
 let nt; const net = (on, n) => { clearTimeout(nt); nt = setTimeout(() => { $('#net').textContent = !on ? (n ? `通信が切れています（未送信${n}件）` : '通信が切れています') : n ? `送信中 ${n}件` : ''; }, on && !n ? 0 : 1500); };
 
