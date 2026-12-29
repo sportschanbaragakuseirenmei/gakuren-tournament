@@ -1,17 +1,20 @@
 {
   "rules": {
     "meets": {
-      ".read": "auth != null && (auth.token.email === 'unei@example.com' || auth.token.email === 'kakari@example.com')",
-      ".write": "auth != null && auth.token.email === 'unei@example.com'"
+      ".read": "auth != null && auth.token.email === 'unei@example.com'",
+      ".write": "auth != null && auth.token.email === 'unei@example.com'",
+      "$meet": {
+        ".read": "(auth != null && root.child('staff').child($meet).child('mail').isString() && auth.token.email === root.child('staff').child($meet).child('mail').val())"
+      }
     },
     "events": {
       "$meet": {
-        ".read": "auth != null && (auth.token.email === 'unei@example.com' || auth.token.email === 'kakari@example.com') || (auth != null && root.child('pub').child($meet).child('mail').isString() && auth.token.email === root.child('pub').child($meet).child('mail').val())",
+        ".read": "(auth != null && auth.token.email === 'unei@example.com') || (auth != null && root.child('staff').child($meet).child('mail').isString() && auth.token.email === root.child('staff').child($meet).child('mail').val()) || (auth != null && root.child('pub').child($meet).child('mail').isString() && auth.token.email === root.child('pub').child($meet).child('mail').val())",
         ".write": "auth != null && auth.token.email === 'unei@example.com'",
         "$ev": {
           "res": {
             "$k": {
-              ".write": "auth != null && auth.token.email === 'kakari@example.com' && root.child('events').child($meet).child($ev).child('f').exists()",
+              ".write": "(auth != null && root.child('staff').child($meet).child('mail').isString() && auth.token.email === root.child('staff').child($meet).child('mail').val()) && root.child('events').child($meet).child($ev).child('f').exists()",
               ".validate": "newData.isString() && newData.val().length < 2000"
             }
           }
@@ -23,6 +26,9 @@
       "$meet": {
         ".read": "auth != null && data.child('mail').isString() && auth.token.email === data.child('mail').val()"
       }
+    },
+    "staff": {
+      ".write": "auth != null && auth.token.email === 'unei@example.com'"
     }
   }
 }
