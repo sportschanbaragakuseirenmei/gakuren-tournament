@@ -841,21 +841,24 @@ function showMatch(k) {
 }
 /* 試合のタイマー。結果の入力画面から開く。時刻で計算するので、画面を閉じても、ほかのアプリに移ってもずれない。
    最初の長さは、1本勝負（団体戦の1対戦も）は1分、3本勝負（2本先取）は3分（運営の指定） */
-const TM = { key: '', dur: 60, left: 60000, end: 0, over: false, ot: false, n: 0, free: false, t0: 0, g: 0, seg: 0, log: [], title: '', ac: null, lock: null, id: 0 };
+const TM = { key: '', dur: 60, left: 60000, end: 0, over: false, ot: false, ws: 0, n: 0, free: false, t0: 0, g: 0, seg: 0, log: [], title: '', ac: null, lock: null, id: 0 };
 const tmLeft = () => TM.end ? Math.max(0, TM.end - Date.now()) : TM.left, tmFmt = ms => { const s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const tmUsed = () => TM.end || TM.over || TM.ot || TM.free || TM.left !== TM.dur * 1000;
 /* 延長戦の長さ（運営の指定）：1本勝負は30秒、3本勝負（本戦3分）は1分。本戦が終わると、スタートのボタンが延長戦の開始に変わる。
    延長戦は同じ長さで何度でも繰り返せる（TM.n が回数）。審判が時間無制限を宣告したら、計測をやめて「時間無制限」とだけ出す（TM.free） */
 const tmOt = () => TM.dur >= 180 ? 60 : 30, tmOtTx = () => tmOt() === 60 ? '1分' : '30秒', tmNth = n => n > 1 ? `（${n}回目）` : '';
+/* 延長戦の中で相打ちがあったら、その延長戦を最初の時間からやり直す（運営の指定）。回数は増やさず、止めた状態で待つ */
+function tmOtAgain() { tmPause(''); TM.over = false; TM.left = tmOt() * 1000; tmLog('a'); }
+const tmOtFull = () => TM.ot && !TM.end && !TM.over && TM.left === tmOt() * 1000;
 function tmFree() { tmPause(''); TM.over = false; TM.free = true; tmLog('f'); }
 /* 時計の記録。最初にスタートを押した時刻（TM.t0）からの「現実の経過」と、時計が動いていた分だけの「試合の経過」（TM.g）を、操作ごとに並べる。
    あとで動画と見比べて、動いていた時間と止まっていた時間が分かるようにする（運営の指定）。結果と一緒に res の t に { o: 開始時刻, l: '記号 現実秒,試合秒;…' } で残す。
-   記号 s:スタート p:止め r:再開 e:本戦終了 o:延長戦開始 x:延長戦終了 f:時間無制限 z:最初に戻す k:結果を保存 c:中略 */
+   記号 s:スタート p:止め r:再開 e:本戦終了 o:延長戦開始 x:延長戦終了 f:時間無制限 a:相打ちで延長戦の最初に戻す z:最初に戻す k:結果を保存 c:中略 */
 const tmGame = () => TM.g + (TM.end ? TM.seg - tmLeft() : 0);
 function tmLog(c, at = Date.now()) { if (!TM.t0) TM.t0 = at; TM.log.push([c, at - TM.t0, tmGame()]); }
 function tmLogOut() { if (!TM.t0) return null; tmPause(); tmLog('k'); const f = x => String(Math.round(x / 100) / 10); let a = TM.log.map(([c, w, g]) => c + f(w) + ',' + f(g)); if (a.length > 90) a = [...a.slice(0, 45), 'c', ...a.slice(-44)]; return { o: TM.t0, l: a.join(';') }; }
 const tmFit = o => { while (o.t && JSON.stringify(o).length > 1850) { const a = o.t.l.split(';'); if (a.length < 6) { delete o.t; break; } a.splice(a.length >> 1, 2, 'c'); o.t.l = a.filter((x, i) => x !== 'c' || a[i - 1] !== 'c').join(';'); } return o; };
-const TLN = { s: 'スタート', p: '止め', r: '再開', e: '本戦 終了', x: '終了', f: '時間無制限の宣告', z: '最初に戻す', k: '結果を保存', c: '（中略）' };
+const TLN = { s: 'スタート', p: '止め', r: '再開', e: '本戦 終了', x: '終了', f: '時間無制限の宣告', a: '相打ち：延長戦の最初に戻す', z: '最初に戻す', k: '結果を保存', c: '（中略）' };
 const tmSec = s => Math.floor(s / 60) + ':' + (s % 60).toFixed(1).padStart(4, '0'), tmClock = ms => { const d = new Date(ms), p = x => String(x).padStart(2, '0'); return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()); };
 function tmRows(t) { let n = 0; return String(t.l || '').split(';').filter(Boolean).map(x => { const c = x[0], [w, g] = x.slice(1).split(',').map(Number); if (c === 'o') n++; if (c === 'z') n = 0; return c === 'c' ? { c, what: TLN.c } : { c, w, g, at: t.o + w * 1000, what: c === 'o' ? `延長戦${tmNth(n)} 開始` : c === 'x' ? `延長戦${tmNth(n)} 終了` : TLN[c] || c }; }); }
 const tmSum = t => { const R = tmRows(t).filter(x => x.c !== 'c'), z = R[R.length - 1] || { w: 0, g: 0 }, n = R.filter(x => x.c === 'o').length, free = R.some(x => x.c === 'f'); return { real: z.w, game: z.g, n, free, text: `現実 ${tmSec(z.w)}／試合 ${tmSec(z.g)}${n ? `／延長戦${n}回` : ''}${free ? '／時間無制限' : ''}` }; };
@@ -864,23 +867,26 @@ const TLH = ['種目', '試合番号', '回戦', 'コート', '上側_氏名', '
 const tlRows = (id, ev) => S(id, ev).order.filter(m => m.st === 'done' && m.res.t && m.res.t.l).flatMap(m => tmRows(m.res.t).map(x => { const d = new Date(x.at || m.res.t.o); return [ev.name, '#' + m.k, m.label, m.court, pl(ev, m.pa).name, pl(ev, m.pb).name, x.c === 'c' ? '' : d.getFullYear() + '/' + (d.getMonth() + 1) + '/' + d.getDate(), x.c === 'c' ? '' : tmClock(x.at), x.c === 'c' ? '' : x.w, x.c === 'c' ? '' : x.g, x.what]; }));
 const tmLock = async on => { try { if (on && navigator.wakeLock && !TM.lock) { const l = await navigator.wakeLock.request('screen'); if (!TM.end) return l.release(); TM.lock = l; l.onrelease = () => { TM.lock = null; }; } else if (!on && TM.lock) { TM.lock.release(); TM.lock = null; } } catch (e) {} };
 function tmBeep() { try { const c = TM.ac; if (!c) return; [0, .45, .9].forEach((s, i) => { const o = c.createOscillator(), g = c.createGain(), a = c.currentTime + s; o.type = 'square'; o.frequency.value = 880; g.gain.setValueAtTime(.25, a); g.gain.exponentialRampToValueAtTime(.001, a + (i === 2 ? .9 : .35)); o.connect(g).connect(c.destination); o.start(a); o.stop(a + 1); }); } catch (e) {} try { navigator.vibrate && navigator.vibrate([400, 150, 400, 150, 800]); } catch (e) {} }
+/* 本戦の残り時間の注意音（運営の指定）：残り30秒・20秒・10秒で1回ずつ、10秒からは1秒ごとに鳴らす。延長戦は、10秒からの1秒ごとだけを小さい音で鳴らす */
+function tmPip(vol = .2) { try { const c = TM.ac; if (!c) return; const o = c.createOscillator(), g = c.createGain(), a = c.currentTime; o.type = 'square'; o.frequency.value = 1320; g.gain.setValueAtTime(vol, a); g.gain.exponentialRampToValueAtTime(.001, a + .16); o.connect(g).connect(c.destination); o.start(a); o.stop(a + .2); } catch (e) {} }
+function tmWarn() { if (!TM.end) return; const s = Math.ceil(tmLeft() / 1000); if (s !== TM.ws && s > 0 && (s <= 10 || !TM.ot && (s === 30 || s === 20))) tmPip(TM.ot ? .06 : .2); TM.ws = s; }
 function tmPause(c = 'p', at = Date.now()) { if (TM.end) { const l = Math.max(0, TM.end - at); TM.g += TM.seg - l; TM.left = l; TM.end = 0; if (c) tmLog(c, at); } clearInterval(TM.id); tmLock(false); }
 function tmReset(clear) { tmPause(''); TM.left = TM.dur * 1000; TM.over = false; TM.ot = false; TM.n = 0; TM.free = false; TM.g = 0; if (clear) { TM.t0 = 0; TM.log = []; } else if (TM.t0) tmLog('z'); }
-function tmStart() { if (TM.free || TM.end) return; const ot = !tmLeft(), c = ot ? 'o' : !TM.ot && TM.left === TM.dur * 1000 ? 's' : 'r'; if (ot) { TM.ot = true; TM.n++; TM.left = tmOt() * 1000; } try { TM.ac = TM.ac || new (window.AudioContext || window.webkitAudioContext)(); TM.ac.resume(); } catch (e) {} TM.over = false; const now = Date.now(); TM.seg = TM.left; TM.end = now + TM.left; tmLog(c, now); clearInterval(TM.id); TM.id = setInterval(tmTick, 100); tmLock(true); }
-function tmTick() { if (TM.end && !tmLeft()) { tmPause(TM.ot ? 'x' : 'e', TM.end); TM.over = true; tmBeep(); if (!$('#tmr') && !($('#dlg').open && $('#tmb'))) toast(`${esc(TM.title)} の${TM.ot ? `延長戦${tmNth(TM.n)}の` : ''}時間になりました。`, 9000); } tmShow(); }
+function tmStart() { if (TM.free || TM.end) return; const ot = !tmLeft(), c = ot ? 'o' : !TM.ot && TM.left === TM.dur * 1000 ? 's' : 'r'; if (ot) { TM.ot = true; TM.n++; TM.left = tmOt() * 1000; } try { TM.ac = TM.ac || new (window.AudioContext || window.webkitAudioContext)(); TM.ac.resume(); } catch (e) {} TM.over = false; const now = Date.now(); TM.seg = TM.left; TM.end = now + TM.left; TM.ws = Math.ceil(TM.left / 1000); tmLog(c, now); clearInterval(TM.id); TM.id = setInterval(tmTick, 100); tmLock(true); }
+function tmTick() { tmWarn(); if (TM.end && !tmLeft()) { tmPause(TM.ot ? 'x' : 'e', TM.end); TM.over = true; tmBeep(); if (!$('#tmr') && !($('#dlg').open && $('#tmb'))) toast(`${esc(TM.title)} の${TM.ot ? `延長戦${tmNth(TM.n)}の` : ''}時間になりました。`, 9000); } tmShow(); }
 function tmShow() {
   const b = $('#tmb'), d = $('#tmr'), tx = tmFmt(tmLeft()); if (b) { b.textContent = TM.free ? '時間無制限' : TM.over ? (TM.ot ? '延長終了' : '時間です') : tmUsed() ? (TM.ot ? '延長 ' : 'タイマー ') + tx : 'タイマー'; b.className = 'sm' + (TM.over ? ' pri' : ''); }
-  if (!d) return; const q = x => d.querySelector(x); q('#tmx').textContent = TM.free ? '無制限' : tx; d.classList.toggle('free', TM.free); q('[data-fr]').hidden = !TM.ot || TM.free; q('[data-go]').disabled = TM.free; d.classList.toggle('over', TM.over); d.classList.toggle('ot', TM.ot); q('#tmo').textContent = TM.free ? '時間無制限　' + TM.title : TM.over ? (TM.ot ? `延長戦${tmNth(TM.n)}の時間です` : '時間です') : (TM.ot ? `延長戦${tmNth(TM.n)}　` : '') + TM.title; q('[data-go]').textContent = TM.end ? '一時停止' : TM.free ? '計測なし' : TM.over ? `延長戦${tmNth(TM.n + 1)}スタート（${tmOtTx()}）` : tmUsed() ? '再開' : 'スタート';
+  if (!d) return; const q = x => d.querySelector(x); q('#tmx').textContent = TM.free ? '無制限' : tx; d.classList.toggle('free', TM.free); q('[data-fr]').hidden = !TM.ot || TM.free; q('[data-oa]').hidden = !TM.ot || TM.free || tmOtFull(); q('[data-go]').disabled = TM.free; d.classList.toggle('over', TM.over); d.classList.toggle('ot', TM.ot); q('#tmo').textContent = TM.free ? '時間無制限　' + TM.title : TM.over ? (TM.ot ? `延長戦${tmNth(TM.n)}の時間です` : '時間です') : (TM.ot ? `延長戦${tmNth(TM.n)}　` : '') + TM.title; q('[data-go]').textContent = TM.end ? '一時停止' : TM.free ? '計測なし' : TM.over ? `延長戦${tmNth(TM.n + 1)}スタート（${tmOtTx()}）` : tmOtFull() ? `延長戦${tmNth(TM.n)}スタート` : tmUsed() ? '再開' : 'スタート';
   const set = !TM.end && !tmUsed(); q('#tms').style.visibility = set ? '' : 'hidden'; d.querySelectorAll('[data-dur]').forEach(x => x.setAttribute('aria-pressed', +x.dataset.dur === TM.dur)); q('[data-rs]').disabled = !tmUsed();
 }
 /* 別の試合を開いたら、動いていないタイマーは最初の時間に戻す */
 function tmFor(key, dur, title) { if (TM.key === key || TM.end) return; TM.key = key; TM.title = title; TM.dur = dur; tmReset(true); }
 function openTimer() {
   const o = $('#tmr'); if (o) o.remove(); const d = document.createElement('dialog'); d.id = 'tmr';
-  d.innerHTML = `<p id="tmo" class="sub"></p><output id="tmx" class="n"></output><div class="go"><button type="button" class="pri" data-go></button><button type="button" data-rs>最初に戻す</button></div><div id="tms"><div class="chips">${[60, 90, 120, 180].map(s => `<button type="button" data-dur="${s}">${tmFmt(s * 1000)}</button>`).join('')}</div><div class="chips"><button type="button" data-ad="-10">−10秒</button><button type="button" data-ad="10">＋10秒</button></div></div><button type="button" data-fr hidden>時間無制限（審判の宣告）</button><button type="button" data-x>結果の入力に戻る</button>`;
+  d.innerHTML = `<p id="tmo" class="sub"></p><output id="tmx" class="n"></output><div class="go"><button type="button" class="pri" data-go></button><button type="button" data-rs>最初に戻す</button></div><div id="tms"><div class="chips">${[60, 90, 120, 180].map(s => `<button type="button" data-dur="${s}">${tmFmt(s * 1000)}</button>`).join('')}</div><div class="chips"><button type="button" data-ad="-10">−10秒</button><button type="button" data-ad="10">＋10秒</button></div></div><button type="button" data-oa hidden>延長戦の最初に戻す（相打ち）</button><button type="button" data-fr hidden>時間無制限（審判の宣告）</button><button type="button" data-x>結果の入力に戻る</button>`;
   document.body.append(d); d.onclose = () => { d.remove(); tmShow(); };
   const dur = s => { TM.dur = Math.max(10, Math.min(5990, s)); TM.left = TM.dur * 1000; };
-  d.onclick = e => { const b = e.target.closest('button'); if (!b) return; const s = b.dataset; if ('go' in s) TM.end ? tmPause() : tmStart(); if ('rs' in s) tmReset(); if ('fr' in s) tmFree(); if (s.dur) dur(+s.dur); if (s.ad) dur(TM.dur + +s.ad); if ('x' in s) { d.close(); d.remove(); } tmShow(); };
+  d.onclick = e => { const b = e.target.closest('button'); if (!b) return; const s = b.dataset; if ('go' in s) TM.end ? tmPause() : tmStart(); if ('rs' in s) tmReset(); if ('fr' in s) tmFree(); if ('oa' in s) tmOtAgain(); if (s.dur) dur(+s.dur); if (s.ad) dur(TM.dur + +s.ad); if ('x' in s) { d.close(); d.remove(); } tmShow(); };
   d.showModal(); tmShow();
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && TM.end) { tmTick(); tmLock(true); } });
