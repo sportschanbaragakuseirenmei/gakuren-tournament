@@ -58,7 +58,7 @@ table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid var(--li
 .sec{position:absolute;font-weight:900;font-size:17px;left:24px}
 .k{position:absolute;width:236px;height:80px;padding:0;border:1px solid light-dark(#aaa,#4a4a4a);background:var(--card);border-radius:4px;text-align:left;font-weight:500;overflow:hidden;display:block;line-height:1.2;min-height:0}
 .k:hover{background:var(--card);border-color:var(--ink)}.k.ready{border:2px solid var(--redbg)}
-.k .h{display:flex;justify-content:space-between;gap:8px;height:22px;align-items:center;padding:0 8px;font-size:13px;color:var(--sub);border-bottom:1px solid var(--line)}.k .h span:last-child{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.k .h{display:flex;justify-content:space-between;gap:8px;height:22px;align-items:center;padding:0 8px;font-size:13px;color:var(--sub);border-bottom:1px solid var(--line)}.k .h .ct,.k .h .mm{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.k .h .n{flex:none}.k .h .ct{flex:none;max-width:110px;color:var(--ink)}.k .h .mm{margin-left:auto}
 .k .s{display:flex;height:28px;align-items:center;border-bottom:1px solid var(--line)}.k .s:last-child{border:0}
 .k .s span{flex:1;padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:14px}.k .s small{font-size:13px;color:var(--sub);margin-right:5px}
 .k .s em{font-style:normal;width:34px;height:100%;display:grid;place-items:center;background:light-dark(#e3e3e3,#333)}.k .s.win em{background:var(--redbg);color:#fff}.k .s.win span{font-weight:700}.k .s.los span{color:var(--sub)}.k .s.tbd span{color:var(--sub);font-size:13px}
@@ -340,8 +340,8 @@ function vBracket(ev, s) {
   for (const m of ms) { const [x, y] = pos[m.k]; right = Math.max(right, x + W);
     [m.a, m.b].forEach((c, i) => { if (c.t !== 'W' || !pos[c.m] || m.cond || m.sec === 'P') return; const [px, py] = pos[c.m], ty = y + 36 + i * 28, sy = py + 50, mx = x - GX / 2; paths.push(`<path d="M${px + W} ${sy}H${mx}V${ty}H${x}" ${mid && (i ? m.pb : m.pa) === mid ? 'stroke="var(--mel)" stroke-width="5"' : s.by[c.m].st === 'done' ? 'stroke="var(--ink)" stroke-width="2"' : ''}/>`); });
     const sd = (id, src, sc) => `<span class="s ${id === undefined || id === null ? 'tbd' : m.w === id ? 'win' : m.st === 'done' ? 'los' : ''}${mid && id === mid ? ' me' : ''}"><span>${nm(id, src)}</span>${m.st === 'done' ? `<em class="n">${sc || 0}</em>` : ''}</span>`;
-    const memo = m.st === 'auto' ? '不戦' : m.st === 'skip' ? '行わない' : m.res ? memoOf(m.res) : m.court ? m.court + 'コート' : m.need > 1 ? m.need + '本先取' : '';
-    out.push(`<button class="k ${m.st}${mid && (m.pa === mid || m.pb === mid) ? ' me' : ''}" id="k${m.k}" style="left:${x}px;top:${y}px" data-a="m" data-id="${m.k}"><span class="h"><span class="n">#${m.k}</span><span>${esc(memo)}</span></span>${sd(m.pa, m.a, m.res && m.res.sa)}${sd(m.pb, m.b, m.res && m.res.sb)}</button>`); }
+    const memo = m.st === 'auto' ? '不戦' : m.st === 'skip' ? '行わない' : m.res ? memoOf(m.res) : m.need > 1 ? m.need + '本先取' : '';
+    out.push(`<button class="k ${m.st}${mid && (m.pa === mid || m.pb === mid) ? ' me' : ''}" id="k${m.k}" style="left:${x}px;top:${y}px" data-a="m" data-id="${m.k}"><span class="h"><span class="n">#${m.k}</span>${m.court && m.st !== 'auto' && m.st !== 'skip' ? `<span class="ct">${esc(m.court)}コート</span>` : ''}<span class="mm">${esc(memo)}</span></span>${sd(m.pa, m.a, m.res && m.res.sa)}${sd(m.pb, m.b, m.res && m.res.sb)}</button>`); }
   const w2 = right + 30, h2 = bottom + 30;
   return `<div class="row np" style="flex-wrap:nowrap"><span class="sub">${viewer() ? mid ? '★が自分、赤い枠がこれからの試合です。' : '赤い枠は、これから行う試合です。' : '赤い枠の試合が対戦できます。押すと結果を入力できます。'}</span><span class="sp"></span><button class="sm" data-a="zoom" data-id="-1" aria-label="縮小">−</button><span class="n" style="flex:none">${Math.round(V.zoom * 100)}%</span><button class="sm" data-a="zoom" data-id="1" aria-label="拡大">＋</button></div><div class="bk" data-e="${esc(V.ev + V.tab)}"><div class="cv" data-w="${w2}" style="width:${w2}px;height:${h2}px;zoom:${V.zoom}"><svg width="${w2}" height="${h2}" fill="none" stroke="light-dark(#999,#666)" stroke-width="1.5">${paths.join('')}</svg>${out.join('')}</div></div>`;
 }
@@ -392,7 +392,7 @@ function openMatch(k, id = V.ev) {
     if (t.s && ev.team) { const f = 's' + t.s[0]; X[f] = Math.max(0, Math.min(cap, X[f] + +t.s.slice(1))); if (none()) X.kind = 'win'; X.w = X.sa > X.sb ? m.pa : X.sb > X.sa ? m.pb : null; show(); }
     else if (t.s) { const c = t.s[0], f = 's' + c, me = c === 'a' ? m.pa : m.pb; X[f] = Math.max(0, Math.min(need, X[f] + +t.s.slice(1))); if (X[f] >= need) win(c); else if (X.w === me) X.w = null; show(); }
     if (t.z) { const i = q('#memo'); if (one && t.z === AI) { X.kind = 'ai'; X.w = null; X.sa = X.sb = 0; show(); } else if (one && X.kind === 'ai') { X.kind = 'win'; show(); } i.value = need > 1 && i.value ? i.value + '､' + t.z : t.z; }
-    if ('x' in t) d.close(); if ('clear' in t) { d.close(); saveResult(id, k, null, crtOf(m.court), was); } if ('ok' in t) { const c = q('#crt').value.trim().replace(/コート$/, ''), memo = q('#memo').value.trim(), has = X.w || none(); d.close(); saveResult(id, k, has ? { a: m.pa, b: m.pb, w: X.w, sa: X.sa, sb: X.sb, kind: X.kind, memo } : undefined, crtOf(c), was); } };
+    if ('x' in t) d.close(); if ('clear' in t) { d.close(); saveResult(id, k, null, crtOf(m.court), was); } if ('ok' in t) { const c = q('#crt').value.trim().replace(/コート$/, ''), memo = q('#memo').value.trim(), has = X.w || none(); d.close(); saveResult(id, k, has ? { a: m.pa, b: m.pb, w: X.w, sa: X.sa, sb: X.sb, kind: X.kind, memo } : undefined, has ? c || m.court : crtOf(c), was); } };
   show();
 }
 /* 大会ごとのURLと合言葉。v：選手用、k：コート係用 */
@@ -421,7 +421,7 @@ async function saveResult(id, k, r, court, was) {
   if (!evs[id]) return; if (r) { const x = S(id, evs[id]).by[k]; if (!x || x.pa !== r.a || x.pb !== r.b) return toast(`#${esc(k)} の対戦相手が変わったため、保存しませんでした。もう一度開いて入力してください。`, 9000); } const old = ev.res || {}, base = old[k] || EMPTY, next = r === undefined ? { ...EMPTY, ...base, court } : { ...EMPTY, ...(r || {}), court: court || '', at: r ? (base.at && base.kind ? base.at : Date.now()) : 0 };
   const t = copy(ev); t.res = t.res || {}; t.res[k] = next; const ns = solve(t), before = new Set(S(id, ev).stale), lost = ns.stale.filter(x => !before.has(x));
   if (lost.length && !await ask('この先の結果も消えます', `組み合わせが変わるため、${lost.map(x => '#' + esc(x)).join('、')} の結果を消します。`, '変更する')) return;
-  if (!evs[id]) return; const d = { [k]: next }; ns.stale.forEach(x => { d[x] = { ...EMPTY, court: (evs[id].res[x] || {}).court || '', at: 0 }; });
+  if (!evs[id]) return; const d = { [k]: next }; ns.stale.forEach(x => { const c = (evs[id].res[x] || {}).court || ''; d[x] = { ...EMPTY, court: c === (S(id, evs[id]).by[x] || {}).auto ? '' : c, at: 0 }; });
   const back = {}; for (const x in d) back[x] = { ...EMPTY, court: '', at: 0, ...(old[x] || {}) }; undo = { id, res: copy(back) };
   patch('events', id, { res: d }); render();
   if (r === undefined) return toast(`#${k} のコートを変えました。`); const u = ' <button class="sm" data-a="undo">元に戻す</button>'; if (r === null) return toast(`#${k} の結果を取り消しました。` + u);
