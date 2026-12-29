@@ -119,7 +119,9 @@ const extraWaza = m => [...new Set((m.waza || WAZA).split(/[,、，\n]/).map(x =
 /* 種目の区分（運営の指定）。突種目：短刀・楯短刀・棒・杖・長槍・長巻・短槍。突種目以外：小太刀・長剣フリー・長剣両手・楯小太刀・楯長剣・二刀。どちらでもない名前だけ、画面で切り替えられる */
 const isTsuki = s => /短刀|槍|長巻|杖|棒/.test(s || ''), isKnownEv = s => isTsuki(s) || /小太刀|長剣|二刀/.test(s || ''), inSet = (k, z) => TECH[k].find(([g, l]) => g === z || l.includes(z));
 /* c：{ts, g, z, ex}＝種目の区分、開いている分類、選んだ決まり手、ほかのボタン */
-const kbtn = ([k, l], on) => `<button type="button" data-k="${k}" aria-pressed="${k === on}">${l}</button>`;
+/* 棄権・失格（相手がいなくなって勝ち）。前の版では fusen（不戦勝）と shikkaku（失格）に分かれていた */
+const isKiken = k => ['kiken', 'fusen', 'shikkaku'].includes(k);
+const kbtn = ([k, l], on) => `<button type="button" data-k="${k}" aria-pressed="${k === on || k === 'kiken' && isKiken(on)}">${l}</button>`;
 const techHtml = c => { const G = TECH[c.ts].find(x => x[0] === c.g), b = (a, v, on, x = '') => `<button type="button" data-${a}="${esc(v)}" aria-pressed="${on}" ${x}>${esc(v)}</button>`;
   return `<div class="wz">${c.fix ? '' : `<div class="seg">${[['n', '突種目以外'], ['t', '突種目']].map(([k, l]) => `<button type="button" data-ts="${k}" aria-pressed="${k === c.ts}">${l}</button>`).join('')}</div>`}<div class="chips big">${TECH[c.ts].map(([g]) => b('g', g, g === c.g, `aria-expanded="${g === c.g}"`)).join('')}</div>${G ? `<div class="chips dt">${G[1].map(z => b('z', z, z === c.z)).join('')}</div>` : ''}<div class="chips">${c.ex.map(z => Array.isArray(z) ? kbtn(z, c.kind) : b('z', z, z === c.z)).join('')}</div></div>`; };
 let meets = {}, evs = {}, V = { meet: '', ev: '', tab: '', zoom: 1, court: '' }, undo = null, sel = null, imp = null, store = null, dl = null;
@@ -338,7 +340,7 @@ const crtN = c => (/^\d/.test(c) ? '第' : '') + c + 'コート';
 /* 結果の入力で選べるコート：コート割りと種目の設定にあるもの。1つも決めていない大会は1〜20。打ち間違いで増えたコートは、その試合にだけ出す */
 const meetCourts = () => { const m = meets[V.meet] || {}, c = [...new Set([m.courts, ...(m.gcourts || []), ...list().map(([, e]) => (e.opt || {}).courts)].flatMap(courtList))]; return c.length ? c.sort((a, b) => a.localeCompare(b, 'ja', { numeric: true })) : Array.from({ length: 20 }, (_, i) => '' + (i + 1)); };
 const crtOpts = m => { const cs = meetCourts(), odd = m.court && !cs.includes(m.court), o = (v, l) => `<option value="${esc(v)}" ${v === (m.court || '') ? 'selected' : ''}>${esc(l)}</option>`; return (m.auto ? '' : o('', '決めない')) + (odd ? o(m.court, crtN(m.court) + '（一覧にないコート）') : '') + cs.map(c => o(c, crtN(c))).join(''); };
-const KIND = { jikan: '時間切れ', encho: '延長戦', fusen: '不戦勝', shikkaku: '失格', both: '両者失格', ai: '相打ち', draw: '引き分け' }, memoOf = r => isAi(r) ? ['相打ち', r.memo === '相打ち' ? '' : r.memo].filter(Boolean).join(' ') : r ? [KIND[r.kind], wazas(r), r.memo].filter(Boolean).join(' ') : '';
+const KIND = { jikan: '時間切れ', encho: '延長戦', kiken: '棄権・失格', fusen: '不戦勝', shikkaku: '失格', both: '両者失格', ai: '相打ち', draw: '引き分け' }, memoOf = r => isAi(r) ? ['相打ち', r.memo === '相打ち' ? '' : r.memo].filter(Boolean).join(' ') : r ? [KIND[r.kind], wazas(r), r.memo].filter(Boolean).join(' ') : '';
 /* 結果の内訳 r.d：団体戦は [{p:'先鋒', w:'a'|'b'|'', z:'面'}]、2本先取は1本ごとに [{w, z}]。勝者数・本数（sa, sb）と勝者（w）は、保存のときに内訳から数えて入れてある */
 const POS = ['先鋒', '次鋒', '中堅', '副将', '大将'], NOWIN = ['引き分け', '相打ち'];
 const wazas = r => r.d && r.d.length && !r.d[0].p ? r.d.map(x => x.z).filter(Boolean).join('､') : '';
@@ -417,12 +419,12 @@ function openMatch(k, id = V.ev) {
     pos = !ev.team ? [] : (P => { const have = new Set([m.pa, m.pb].flatMap(p => (pl(ev, p).mem || []).map(x => x.pos)).filter(x => !/補欠/.test(x))), old = (r.d || []).map(x => x.p); const all = have.size ? [...have] : P; return [...new Set([...P.filter(x => all.includes(x)), ...all, ...old])]; })(POS),
     D = ev.team ? pos.map(p => ({ p, w: '', z: '', ...((r.d || []).find(x => x.p === p) || {}) })) : Array.from({ length: need * 2 - 1 }, (_, i) => ({ w: '', z: '', ...((r.d || [])[i] || {}) })),
     full = x => !!x.w || NOWIN.includes(x.z) && ev.team, zs = [...(ev.team ? ['不戦勝', ...NOWIN] : []), ...new Set([...w.filter(x => !NOWIN.includes(x) && x !== '不戦勝' && x !== 'その他'), '反則負', 'その他'])],
-    C = { ts: tsOf(r.memo, ev.name), g: '', z: r.memo || '', ex: w, fix: isKnownEv(ev.name) }; const KB = [['fusen', '不戦勝（棄権）'], ['shikkaku', '相手の失格'], ['both', '両者失格'], ...(lg ? [['draw', '引き分け']] : [])]; if (!rowsOn) C.ex = [...w.filter(x => x !== 'その他'), ...KB, 'その他']; if (C.fix) C.ts = isTsuki(ev.name) ? 't' : 'n'; C.g = gOf(C.ts, C.z); let act = -1; // C：いま開いている決まり手の選択、act：開いている行
+    C = { ts: tsOf(r.memo, ev.name), g: '', z: r.memo || '', ex: w, fix: isKnownEv(ev.name) }; const KB = [['kiken', '棄権・失格'], ['both', '両者失格'], ...(lg ? [['draw', '引き分け']] : [])]; if (!rowsOn) C.ex = [...w.filter(x => x !== 'その他'), ...KB, 'その他']; if (C.fix) C.ts = isTsuki(ev.name) ? 't' : 'n'; C.g = gOf(C.ts, C.z); let act = -1; // C：いま開いている決まり手の選択、act：開いている行
   let mw = r.w || null, hint = '';
   /* 内訳から勝者数・本数と勝者を決める */
   const upto = () => { let a = 0, b = 0; for (let i = 0; i < D.length; i++) { if (D[i].w === 'a') a++; if (D[i].w === 'b') b++; if (!ev.team && (a >= need || b >= need)) return i + 1; } return D.length; };
   const calc = () => {
-    const U = D.slice(0, upto()), F = U.filter(full), a = U.filter(x => x.w === 'a').length, b = U.filter(x => x.w === 'b').length, rem = U.length - F.length, man = X.kind === 'fusen' || X.kind === 'shikkaku', bad = U.find(x => x.z && !full(x)); hint = '';
+    const U = D.slice(0, upto()), F = U.filter(full), a = U.filter(x => x.w === 'a').length, b = U.filter(x => x.w === 'b').length, rem = U.length - F.length, man = isKiken(X.kind), bad = U.find(x => x.z && !full(x)); hint = '';
     const nm = x => x.p || D.indexOf(x) + 1 + '本目';
     if (X.kind === 'encho') { if (!full(D[0]) && D[1] && full(D[1])) [D[0], D[1]] = [D[1], D[0]]; if (D.filter(full).length > 1) X.kind = 'win'; else { const y = D[0], old = !full(y) && r.kind === 'encho'; X.sa = old ? base.sa : +(y.w === 'a'); X.sb = old ? base.sb : +(y.w === 'b'); X.w = y.w ? y.w === 'a' ? m.pa : m.pb : old ? r.w : null; mw = null; X.bad = !!y.z && !y.w; hint = X.w ? '' : '延長戦で1本取った選手を押してください。'; return; } }
     if (X.kind === 'jikan') { if (a >= need || b >= need) X.kind = 'win'; else { const old = !F.length && r.kind === 'jikan'; X.sa = old ? base.sa : a; X.sb = old ? base.sb : b; X.w = X.sa > X.sb ? m.pa : X.sb > X.sa ? m.pb : null; mw = null; if (bad) hint = `${nm(bad)}の取った選手を押してください。`; else if (!X.w) hint = X.sa ? '1-1です。このあとの延長戦で取った1本を、3本目に入れてください。' : '0-0です。延長戦で決まったときは、「0-0から延長戦で1本」を押してください。'; X.bad = !!bad; return; } }
@@ -444,15 +446,15 @@ function openMatch(k, id = V.ev) {
   const openRow = i => { const x = D[i], wep = ['a', 'b'].map(c => ((x.p && memAt(ev, c === 'a' ? m.pa : m.pb, x.p)) || {}).wep).find(Boolean); act = i; C.fix = isKnownEv(wep || ev.name); C.ts = C.fix ? isTsuki(wep || ev.name) ? 't' : 'n' : tsOf(x.z, wep || ev.name); C.g = gOf(C.ts, x.z); };
   /* 試合で決着した結果は、決まり手がないと保存できない（基本動作、不戦勝、失格などは除く）。前からある結果は、中身を変えなければコートだけ直せる */
   const was0 = JSON.stringify(D.map(x => [x.w, x.z])), same = () => !!r.kind && X.w === (r.w || null) && X.kind === r.kind && X.sa === base.sa && X.sb === base.sb && q('#memo').value.trim() === (r.memo || '') && was0 === JSON.stringify(D.map(x => [x.w, x.z]));
-  const noTech = () => { if (!rowsOn && (X.kind === 'fusen' || X.kind === 'shikkaku') && !X.w) return '勝ったほうの名前を押してください。'; if (nz || same()) return ''; if (!rowsOn) return !ev.team && X.kind === 'win' && X.w && !q('#memo').value.trim() ? '決まり手を選んでください。' : ''; if (X.kind === 'fusen' || X.kind === 'both') return ''; const x = D.slice(0, upto()).find(x => x.w && !x.z); return x ? `${x.p || (X.kind === 'encho' ? '延長戦' : D.indexOf(x) + 1 + '本目')}の決まり手を選んでください。` : X.kind === 'win' && X.w && !D.some(full) ? `${ev.team ? '対戦' : '1本'}ごとの結果を入れてください。` : ''; };
+  const noTech = () => { if (!rowsOn && isKiken(X.kind) && !X.w) return '勝ったほうの名前を押してください。'; if (nz || same()) return ''; if (!rowsOn) return !ev.team && X.kind === 'win' && X.w && !q('#memo').value.trim() ? '決まり手を選んでください。' : ''; if (X.kind === 'fusen' || X.kind === 'both') return ''; const x = D.slice(0, upto()).find(x => x.w && !x.z); return x ? `${x.p || (X.kind === 'encho' ? '延長戦' : D.indexOf(x) + 1 + '本目')}の決まり手を選んでください。` : X.kind === 'win' && X.w && !D.some(full) ? `${ev.team ? '対戦' : '1本'}ごとの結果を入れてください。` : ''; };
   const H0 = () => X.kind === 'fusen' || X.kind === 'both' || !X.bad;
   q('#crt').oninput = q('#memo').oninput = show;
   /* 不戦勝・失格・引き分け・時間切れなど。もう1度押すと、ふつうの決着に戻る */
-  const setKind = k => { const i = q('#memo'); X.kind = X.kind === k ? 'win' : k; if (none()) { X.w = null; if (X.kind !== 'draw') X.sa = X.sb = 0; } if (!rowsOn && X.kind !== 'win' && (i.value === AI || KNOWN.has(i.value) || w.includes(i.value))) { i.value = ''; C.g = ''; } act = -1; show(); };
+  const setKind = k => { const i = q('#memo'); X.kind = X.kind === k || k === 'kiken' && isKiken(X.kind) ? 'win' : k; if (none()) { X.w = null; if (X.kind !== 'draw') X.sa = X.sb = 0; } if (!rowsOn && X.kind !== 'win' && (i.value === AI || KNOWN.has(i.value) || w.includes(i.value))) { i.value = ''; C.g = ''; } act = -1; show(); };
   if (one && isAi(r)) X.kind = 'ai';
   const win = c => { X.w = c === 'a' ? m.pa : m.pb; if (X.kind === 'ai' && q('#memo').value === AI) q('#memo').value = ''; if (none()) X.kind = 'win'; if (ev.team) return; const me = 's' + c, op = c === 'a' ? 'sb' : 'sa'; X[me] = need; X[op] = Math.min(X[op], need - 1); };
   d.onclick = e => { const b = e.target.closest('button'); if (!b) return; const t = b.dataset;
-    if (t.p) { if (!D.some(full) && X.kind !== 'shikkaku') mw = null; const i = parseInt(t.p, 10), x = D[i], c = t.p.slice(-1); x.w = x.w === c ? '' : c; if (x.w && NOWIN.includes(x.z)) x.z = ''; if (none()) X.kind = 'win'; if (x.w && !x.z) openRow(i); else if (act !== i) act = -1; show(); }
+    if (t.p) { if (!D.some(full) && !isKiken(X.kind)) mw = null; const i = parseInt(t.p, 10), x = D[i], c = t.p.slice(-1); x.w = x.w === c ? '' : c; if (x.w && NOWIN.includes(x.z)) x.z = ''; if (none()) X.kind = 'win'; if (x.w && !x.z) openRow(i); else if (act !== i) act = -1; show(); }
     if (t.q) { if (act === +t.q) act = -1; else openRow(+t.q); show(); }
     if (t.k) setKind(t.k);
     if (t.ts) { C.ts = t.ts; C.g = ''; show(); }
