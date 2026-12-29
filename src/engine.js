@@ -264,10 +264,10 @@ function planCourts(items, courts) {
 }
 /* ===== エントリーフォームの回答（1人1行で複数種目） ===== */
 const nk = x => String(x == null ? '' : x).normalize('NFKC').trim();
-const CLS = /^(Superior|Advanced|Basic)(?:クラス)?$/i, DAN = /^(有段|有級|段外|[1-9一二三四五]級(?:以上|以下)?|[初二三四五1-5]段(?:以上|以下)?)$/, YES = /^(出場する|出る|参加する|参加|出場|○|〇|◯)$/;
+const CLS = /^(Superior|Advanced|Basic|[SABC])(?:クラス)?$/i, DAN = /^(有段|有級|段外|[1-9一二三四五]級(?:以上|以下)?|[初二三四五1-5]段(?:以上|以下)?)$/, YES = /^(出場する|出る|参加する|参加|出場|○|〇|◯)$/;
 const NOENT = /^(|-|なし|無し|いない|未定|不参加|出場しない|出ない|×|欠場.*|棄権.*)$/, CANCEL = /(キャンセル|取消|取り消|辞退)/;
-const BASES = ['基本動作', '小太刀', '長剣フリー', '楯小太刀', '長剣両手', '短刀', '楯短刀', '短槍', '杖', '二刀', '楯長剣', '長槍・長巻', '長槍', '長巻', '棒'], GORD = ['有段', 'Superior', 'S', 'Advanced', 'A', 'Basic', 'B', '1級', '2級', '3級', '有級', ''];
-const baseOf = x => { const m = x.replace(/\s/g, '').match(/^(.*?)([SAB])?(?:\((.*)\))?([SAB])?$/), b = m[1]; return BASES.includes(b) ? { base: b, cls: m[2] || m[4] || '', dan: m[3] && DAN.test(m[3]) ? m[3] : '' } : null; };
+const BASES = ['基本動作', '小太刀', '長剣フリー', '楯小太刀', '長剣両手', '短刀', '楯短刀', '短槍', '杖', '二刀', '楯長剣', '長槍・長巻', '長槍', '長巻', '棒'], GORD = ['有段', 'Superior', 'S', 'Advanced', 'A', 'Basic', 'B', 'C', '1級', '2級', '3級', '4級', '有級', ''];
+const baseOf = x => { const m = x.replace(/\s/g, '').match(/^(.*?)([SABC])?(?:\((.*)\))?([SABC])?$/), b = m[1], k = m[3] && m[3].match(CLS); return BASES.includes(b) ? { base: b, cls: m[2] || m[4] || (k ? k[1] : ''), dan: m[3] && DAN.test(m[3]) ? m[3] : '' } : null; };
 /* 見出しだけで、エントリーの一覧かどうかを見分ける */
 const looksEntry = h => { h = h.map(x => nk(x).replace(/\s/g, '')); const q = re => h.some(x => re.test(x)); return (q(/先鋒/) && q(/大将/)) || q(/^1人目氏名/) || (q(/^(氏|姓|氏名|名前|選手名)$/) && (q(/^(種目|部門)$/) || h.filter(x => baseOf(x) || /^(選択|部外)/.test(x)).length > 1)); };
 const stamp = v => { const n = Number(v); if (v !== '' && !isNaN(n)) return n; const d = Date.parse(String(v).replace(/-/g, '/').replace(/\.\d+$/, '')); return isNaN(d) ? 0 : d / 864e5; };
@@ -290,19 +290,23 @@ function analyzeSheet(rows) {
   }
   const hd = rows[0].map(headOf), c = f => hd.indexOf(f), nm = c('name'), sei = c('sei'), mei = c('mei'), no = c('no'), sx = H.findIndex((h, i) => /(種別|性別|区分|部門)/.test(h) && body.some(r => /(男|女)/.test(nk(r[i])))), pt = find(/ポイント|point/i);
   if (nm < 0 && sei < 0) return null;
-  const evc = []; for (let i = 0; i < W; i++) { if ([nm, sei, mei, no, sx, pt, at, uni, why].includes(i) || /(段級|段位|級位|学年|同意|希望|保険|順位)/.test(H[i])) continue; const v = body.map(r => nk(r[i])).filter(x => !NOENT.test(x)); if (!v.length) continue;
-    const own = baseOf(H[i]) && v.filter(x => CLS.test(x) || DAN.test(x) || YES.test(x)).length / v.length > .8; if (own) evc.push({ i, own }); else if (v.filter(baseOf).length / v.length > .8) evc.push({ i }); }
+  // 「A（２級）」のように、1人の全種目のクラスと級をまとめて書く列
+  const KC = /^(?:([SABC])(?:クラス)?)?(?:\(?([1-9]級)(?:以[上下])?\)?)?$/, kc = H.findIndex((h, i) => { if (!/クラス/.test(h)) return false; const v = body.map(r => nk(r[i]).replace(/\s/g, '')).filter(Boolean); return v.length && v.filter(x => KC.test(x)).length / v.length > .8; }), skip = [];
+  const evc = []; for (let i = 0; i < W; i++) { if ([nm, sei, mei, no, sx, pt, at, uni, why, kc].includes(i) || /(段級|段位|級位|学年|同意|希望|保険|順位)/.test(H[i])) continue; const v = body.map(r => nk(r[i])).filter(x => !NOENT.test(x)); if (!v.length) continue;
+    const own = baseOf(H[i]) && v.filter(x => CLS.test(x) || DAN.test(x) || YES.test(x)).length / v.length > .8; if (own) evc.push({ i, own }); else if (v.filter(baseOf).length / v.length > .8) evc.push({ i }); else if (baseOf(H[i])) skip.push(H[i]); }
   if (!evc.length || (evc.length < 2 && !evc[0].own)) return null;
   const name = r => nm >= 0 ? nk(r[nm]) : [nk(r[sei]), mei < 0 ? '' : nk(r[mei])].filter(Boolean).join(' '), U = r => uni < 0 ? '' : nk(r[uni]);
   const bad = body.filter(r => !name(r)).length, L = lastOnly(body.filter(name), r => (no >= 0 && nk(r[no]).toLowerCase()) || name(r) + U(r), T), g = new Map(), sent = L.rows.length; L.rows = live(L.rows);
+  // クラスの列があって小太刀の欄がないときは、全員が小太刀に出るものとして数える
+  const all = kc >= 0 && !evc.some(e => e.own ? baseOf(H[e.i]).base === '小太刀' : body.some(r => (baseOf(nk(r[e.i])) || {}).base === '小太刀')) && !skip.length; if (all) evc.push({ i: -1 });
   for (const r of L.rows) for (const e of evc) {
-    const x = nk(r[e.i]); if (NOENT.test(x)) continue; const q = baseOf(e.own ? H[e.i] : x); if (!q) continue; let { base, cls, dan } = q; if (e.own) { const c = x.match(CLS); if (c) cls = c[1]; else if (DAN.test(x)) dan = x; }
-    const sx0 = sx < 0 ? '' : nk(r[sx]), rook = /新人/.test(sx0), sex = /女/.test(sx0) ? '女子' : /男/.test(sx0) ? '男子' : ''; dan = dan.replace(/以[上下]$/, '');
-    const n = base === '基本動作' ? (rook ? '新人' : dan) + base : (rook ? '新人' : dan) + sex + base + (rook ? '' : cls), gr = dan || cls;
-    if (!g.has(n)) g.set(n, { name: n, players: [], o: [base === '基本動作' ? 0 : rook ? 2 : 1, sex === '女子' ? 1 : 0, BASES.indexOf(base), GORD.indexOf(gr) < 0 ? 9 : GORD.indexOf(gr)] });
+    const x = e.i < 0 ? '小太刀' : nk(r[e.i]); if (NOENT.test(x)) continue; const q = baseOf(e.own ? H[e.i] : x); if (!q) continue; let { base, cls, dan } = q; if (e.own) { const c = x.match(CLS); if (c) cls = c[1]; else if (DAN.test(x)) dan = x; }
+    const sx0 = sx < 0 ? '' : nk(r[sx]), rook = /新人/.test(sx0), sex = /女/.test(sx0) ? '女子' : /男/.test(sx0) ? '男子' : ''; dan = dan.replace(/以[上下]$/, ''); if (kc >= 0) { const c = nk(r[kc]).replace(/\s/g, '').match(KC) || []; if (base === '基本動作') dan = dan || c[2] || ''; else cls = cls || c[1] || ''; }
+    const n = base === '基本動作' ? (rook ? '新人' : kc >= 0 ? sex + dan : dan) + base : (rook ? '新人' : dan) + sex + base + (rook ? '' : cls), gr = dan || cls;
+    if (!g.has(n)) g.set(n, { name: n, players: [], o: [base === '基本動作' ? 0 : rook ? 2 : 1, sex === '女子' && n.includes(sex) ? 1 : 0, BASES.indexOf(base), GORD.indexOf(gr) < 0 ? 9 : GORD.indexOf(gr)] });
     g.get(n).players.push({ name: name(r), univ: U(r), no: no < 0 ? '' : nk(r[no]), seed: 0, pt: pt < 0 ? 0 : Number(nk(r[pt])) || 0 });
   }
-  return { kind: 'form', people: L.rows.length, cancel: sent - L.rows.length, dup: L.dup, bad, hasPt: pt >= 0, events: [...g.values()].sort((a, b) => a.o[0] - b.o[0] || a.o[1] - b.o[1] || a.o[2] - b.o[2] || a.o[3] - b.o[3]) };
+  return { kind: 'form', people: L.rows.length, cancel: sent - L.rows.length, dup: L.dup, bad, skip, all, hasPt: pt >= 0, events: [...g.values()].sort((a, b) => a.o[0] - b.o[0] || a.o[1] - b.o[1] || a.o[2] - b.o[2] || a.o[3] - b.o[3]) };
 }
 /* ポイント順のシード。rule: 'auto' | 0 | 2 | 4 | 8 | 16 */
 function seedByPoint(ps, rule) { const n = ps.length, k = rule === 'auto' ? n < 4 ? 0 : n < 8 ? 2 : n < 16 ? 4 : 8 : +rule; ps.forEach(p => { p.seed = 0; }); ps.map((p, i) => ({ p, i })).filter(x => x.p.pt > 0).sort((a, b) => b.p.pt - a.p.pt || a.i - b.i).slice(0, k).forEach((x, i) => { x.p.seed = i + 1; }); return ps; }
