@@ -29,6 +29,15 @@
     },
     "staff": {
       ".write": "auth != null && auth.token.email === 'unei@example.com'"
+    },
+    "live": {
+      ".read": true,
+      "$meet": {
+        "$court": {
+          ".write": "(auth != null && auth.token.email === 'unei@example.com') || (auth != null && root.child('staff').child($meet).child('mail').isString() && auth.token.email === root.child('staff').child($meet).child('mail').val())",
+          ".validate": "newData.isString() && newData.val().length < 3000"
+        }
+      }
     }
   }
 }

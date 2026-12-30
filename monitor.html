@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>モニター表示｜学連トーナメント</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<!-- 試合場のモニター用の画面。コート係の端末が live/<大会>/<コート> に書いた内容を、合言葉なしで読んで映すだけ（操作はできない）。
+     つなぎっぱなしの接続（無料は100台まで）を使わないよう、1秒ごとに読みに行く。残り時間は終了時刻から自分で数えるので、読み込みが遅れても時計は進む。
+     URL： monitor.html?m=<大会>&c=<コート>   c を省くと、コートを選ぶ画面になる -->
+<style>
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:#000;color:#fff;font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic",Meiryo,sans-serif;overflow:hidden;-webkit-text-size-adjust:100%}
+.n{font-variant-numeric:tabular-nums;font-weight:900}
+#b{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:2.2vh 2.5vw;gap:1.8vh}
+header{display:flex;gap:.4em 1.2em;align-items:baseline;flex-wrap:wrap;font-size:min(3.4vh,2.4vw);color:#bdbdbd;line-height:1.25}
+header b{color:#fff;font-size:1.35em}header #crt{background:#fff;color:#000;font-weight:900;padding:0 .5em;border-radius:.2em}header #crt:empty{display:none}
+main{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:2vw;align-items:stretch;min-height:0}
+.p{display:grid;gap:1vh;text-align:center;padding:1.5vh 1vw;border:.7vh solid #3a3a3a;border-radius:1.6vh;align-content:center;min-width:0}
+.p.w{border-color:#e4002b;background:#3d0812}
+.nm{font-weight:900;font-size:min(9vh,4.6vw);line-height:1.15;overflow-wrap:anywhere}
+.un{font-size:min(3.8vh,2.1vw);color:#bdbdbd;min-height:1.3em}
+.sc{font-size:min(30vh,15vw);line-height:1}
+.c{text-align:center;display:grid;gap:1vh;align-content:center;min-width:32vw}
+#st{font-size:min(6vh,3.4vw);font-weight:900;min-height:1.3em}
+#tx{font-size:min(36vh,19vw);line-height:1}
+#tx.s{font-size:min(16vh,9vw);line-height:1.6}
+body.ot #st{color:#ff5a6e}body.low #tx{color:#ffd23f}body.over #tx,body.over #st{color:#ff5a6e}
+footer{font-size:min(4.6vh,2.7vw);border-top:.35vh solid #3a3a3a;padding-top:1.6vh;display:flex;gap:.3em 1.2em;align-items:baseline;flex-wrap:wrap;line-height:1.25}
+footer .t{background:#e4002b;font-weight:900;padding:0 .5em;border-radius:.2em;white-space:nowrap}footer small{color:#bdbdbd;font-size:.75em}footer b{font-weight:900}
+footer:empty{display:none}
+#msg{height:100%;display:grid;place-content:center;gap:3vh;text-align:center;padding:5vw;font-size:min(5vh,5vw)}#msg a{color:#fff;display:inline-block;border:.3vh solid #fff;border-radius:1vh;padding:.3em 1em;margin:.3em;text-decoration:none;font-weight:900}
+#net{position:fixed;right:1vw;top:1vh;background:#ffe08a;color:#000;font-size:min(3vh,3.4vw);padding:.1em .6em;border-radius:.3em}
+[hidden]{display:none!important}
+@media (max-aspect-ratio:1/1){main{grid-template-columns:1fr 1fr;grid-template-rows:auto minmax(0,1fr)}.c{grid-column:1/-1;order:-1;min-width:0}.nm{font-size:min(5vh,7vw)}.un{font-size:min(2.4vh,3.6vw)}.sc{font-size:min(18vh,30vw)}#tx{font-size:min(22vh,34vw)}#tx.s{font-size:min(10vh,16vw)}#st{font-size:min(4vh,6vw)}header{font-size:min(2.4vh,4vw)}footer{font-size:min(2.8vh,4.4vw)}}
+</style></head><body>
+<div id="b" hidden>
+  <header><span id="crt"></span><b id="ev"></b><span id="lb"></span><span id="mt"></span></header>
+  <main>
+    <div class="p" id="pa"><div class="nm"></div><div class="un"></div><div class="sc n"></div></div>
+    <div class="c"><div id="st"></div><div id="tx" class="n"></div></div>
+    <div class="p" id="pb"><div class="nm"></div><div class="un"></div><div class="sc n"></div></div>
+  </main>
+  <footer id="nx"></footer>
+</div>
+<div id="msg">読み込んでいます…</div>
+<div id="net" hidden>通信が切れています</div>
+<script>
+const DB = window.MON_DB || 'https://gakuren-tournament-default-rtdb.asia-southeast1.firebasedatabase.app';
+const Q = new URLSearchParams(location.search), M = Q.get('m') || '', $ = s => document.querySelector(s), enc = encodeURIComponent;
+let C = Q.get('c'), D = null, raw = '', fails = 0;
+const fmt = ms => { const s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const nth = n => n > 1 ? `（${n}回目）` : '';
+const read = async p => { const r = await fetch(`${DB}/live/${p}.json`, { cache: 'no-store' }); if (!r.ok) throw Error(r.status); return r.json(); };
+const P = s => { try { return typeof s === 'string' ? JSON.parse(s) : null; } catch (e) { return null; } };
+const el = (t, x, c) => { const e = document.createElement(t); e.textContent = x; if (c) e.className = c; return e; };
+const msg = (...k) => { $('#msg').replaceChildren(...k); $('#msg').hidden = false; $('#b').hidden = true; };
+
+/* 時計。動いている間は終了時刻から数える */
+function clock() {
+  if (!D) return; const t = D.tm, B = document.body; let st = '', tx = '', small = false, ot = false, over = false, low = false;
+  if (D.fin) { st = '試合終了'; tx = D.kind === 'both' ? '両者失格' : D.kind === 'draw' ? '引き分け' : D.kind === 'ai' ? '相打ち' : ''; small = true; }
+  else if (t) { const left = t.run ? Math.max(0, t.run - Date.now()) : t.left; ot = !!t.ot; over = !t.free && (!!t.over || !!t.run && !left);
+    if (t.free) { st = '時間無制限'; tx = ''; }
+    else { st = ot ? '延長戦' + nth(t.n) + (over ? ' 終了' : '') : over ? '時間です' : !t.run && t.used ? '止め' : ''; tx = fmt(left); low = !!t.run && !over && left <= 10000; } }
+  if ($('#st').textContent !== st) $('#st').textContent = st; if ($('#tx').textContent !== tx) $('#tx').textContent = tx; $('#tx').classList.toggle('s', small);
+  B.classList.toggle('ot', ot); B.classList.toggle('over', over); B.classList.toggle('low', low);
+}
+function side(id, p, sc, win) { const e = $(id); e.children[0].textContent = (p && p.n) || ''; e.children[1].textContent = (p && p.u) || ''; e.children[2].textContent = sc == null ? '' : sc; e.classList.toggle('w', win); }
+function draw() {
+  if (!D) return msg(el('div', C && C !== '0' ? `${C} コート` : 'モニター表示'), el('div', 'このコートの試合を記録係が開くと、ここに表示されます。'));
+  $('#msg').hidden = true; $('#b').hidden = false;
+  $('#crt').textContent = D.court || ''; $('#ev').textContent = D.ev || ''; $('#lb').textContent = [D.label, D.need ? D.need + '本先取' : ''].filter(Boolean).join('　'); $('#mt').textContent = D.meet || '';
+  side('#pa', D.a, D.sa, D.w === 'a'); side('#pb', D.b, D.sb, D.w === 'b');
+  const x = D.next, who = p => { const f = document.createDocumentFragment(); f.append(el('b', p.n || '')); if (p.u) f.append(' ', el('small', p.u)); return f; };
+  $('#nx').replaceChildren(...(x ? [el('span', '次の試合', 't'), el('span', ''), el('small', [x.ev !== D.ev ? x.ev : '', x.label].filter(Boolean).join('　'))] : []));
+  if (x) $('#nx').children[1].append(who(x.a || {}), '　対　', who(x.b || {}));
+  clock();
+}
+async function pick() { // コートを選ぶ
+  try { const v = await read(enc(M)), ks = Object.keys(v || {}); fails = 0;
+    if (ks.length === 1) { C = ks[0]; return loop(); }
+    if (ks.length) { const a = ks.sort((x, y) => x.localeCompare(y, 'ja', { numeric: true })).map(k => { const d = P(v[k]) || {}, l = el('a', d.court || (k === '0' ? 'コートなし' : k)); l.href = `?m=${enc(M)}&c=${enc(k)}`; return l; }); const box = el('div', ''); box.append(...a); return msg(el('div', '映すコートを選んでください'), box); }
+    msg(el('div', 'モニター表示'), el('div', '記録係が試合を開くと、コートを選べるようになります。'));
+  } catch (e) { msg(el('div', '読み込めませんでした。通信を確認してください。')); }
+  setTimeout(pick, 5000);
+}
+async function loop() {
+  try { const v = await read(enc(M) + '/' + enc(C)); fails = 0; $('#net').hidden = true; const j = typeof v === 'string' ? v : ''; if (j !== raw || !raw && !D) { raw = j; D = P(j); draw(); } }
+  catch (e) { if (++fails >= 4) $('#net').hidden = false; if (!D && fails === 4) msg(el('div', '読み込めませんでした。通信を確認してください。')); }
+  setTimeout(loop, document.hidden ? 5000 : 1000);
+}
+if (!M) msg(el('div', 'URLに大会の指定がありません。'), el('div', 'アプリの「コートで入力」にある「モニター表示を開く」から開いてください。'));
+else if (C) loop(); else pick();
+setInterval(clock, 100);
+/* 画面が消えないようにする */
+let wl = null; const awake = () => { if ('wakeLock' in navigator && !wl) navigator.wakeLock.request('screen').then(w => { wl = w; w.addEventListener('release', () => { wl = null; }); }).catch(() => {}); };
+awake(); document.addEventListener('visibilitychange', () => { if (!document.hidden) awake(); }); document.addEventListener('click', awake);
+</script></body></html>

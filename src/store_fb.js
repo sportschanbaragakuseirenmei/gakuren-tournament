@@ -47,7 +47,10 @@ function fbStore(cfg, H, kind = '', code = '') {
     unshare: (k, id) => db.ref(NODE[k] + '/' + id).remove(),
     // スプレッドシートを読むときだけ、別にGoogleの許可をもらう
     async google() { const a = firebase.apps.find(x => x.name === 'sheets') || firebase.initializeApp(cfg, 'sheets'), p = new firebase.auth.GoogleAuthProvider(); p.addScope('https://www.googleapis.com/auth/spreadsheets.readonly'); p.setCustomParameters({ prompt: 'select_account' }); const r = await a.auth().signInWithPopup(p); a.auth().signOut(); return { token: r.credential.accessToken, email: (r.user && r.user.email) || '' }; },
+    // モニター表示用。live/<大会>/<コート> は誰でも読める。書けないとき（ルールが古いなど）は、入力のじゃまをしないよう黙って諦める
+    live(m, c, j) { if (S.role && S.role !== 'view') db.ref('live/' + m + '/' + c).set(j).catch(() => {}); }, skew: () => skew,
     pending: () => q.length + lost };
+  let skew = 0; db.ref('.info/serverTimeOffset').on('value', s => { skew = s.val() || 0; }); // 端末の時計のずれ。モニターに送る時刻を直すのに使う
   db.ref('.info/connected').on('value', s => { on = !!s.val(); H.net(on || !S.role || S.role === 'view', q.length + lost); if (on) flush(); });
   let mo = null; auth.onAuthStateChanged(u => { S.role = u ? ROLE[u.email] || '' : ''; if (u && code && !S.role) return auth.signOut(); // 別の大会のログインが残っていたら入り直す
     const mr = db.ref(kind ? 'meets/' + only : 'meets'); if (mo) mr.off('value', mo); mo = null; if (off) off(); off = null; cur = null; raw = {}; H.meets({}); H.events({}); at = 0; busy = false; if (S.role && S.role !== 'view') db.goOnline(); else db.goOffline(); if (!S.role) { got = true; H.ready(true); return H.render(); } if (S.role === 'view') return V.pull();
