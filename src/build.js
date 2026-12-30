@@ -4,3 +4,5 @@ const page = R('page.html').replace('/*ENGINE*/', () => R('engine.js') + '\n' + 
 const sdk = (process.env.FB_SDK || '/home/user/fb/node_modules/firebase') + '/', js = n => fs.readFileSync(sdk + `firebase-${n}-compat.js`, 'utf8').replace(/\/\/# sourceMappingURL.*/g, '').replace(/<\/script/g, '<\\/script');
 const cfg = fs.existsSync(D + 'fb/config.json') ? R('fb/config.json').trim() : 'null';
 W('dist/fb/index.html', page.replace('<script>\n/*FB*/', () => ['app', 'auth', 'database'].map(n => `<script>${js(n)}</script>`).join('\n') + '\n<script>\nwindow.FB_CONFIG = ' + cfg.replace(/</g, '\\u003c') + ';\n' + R('store_fb.js')));
+// monitor.html が時計のずれを測るのに使うSDK（ログインの部分は入れない）
+W('dist/monitor-sdk.js', ['app', 'database'].map(js).join('\n'));

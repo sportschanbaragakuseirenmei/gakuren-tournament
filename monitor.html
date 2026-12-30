@@ -43,6 +43,7 @@ footer:empty{display:none}
 </div>
 <div id="msg">読み込んでいます…</div>
 <div id="net" hidden>通信が切れています</div>
+<script src="monitor-sdk.js"></script>
 <script>
 const DB = window.MON_DB || 'https://gakuren-tournament-default-rtdb.asia-southeast1.firebasedatabase.app';
 const Q = new URLSearchParams(location.search), M = Q.get('m') || '', $ = s => document.querySelector(s), enc = encodeURIComponent;
@@ -50,6 +51,17 @@ let C = Q.get('c'), D = null, raw = '', fails = 0;
 const fmt = ms => { const s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const nth = n => n > 1 ? `（${n}回目）` : '';
 const read = async p => { const r = await fetch(`${DB}/live/${p}.json`, { cache: 'no-store' }); if (!r.ok) throw Error(r.status); return r.json(); };
+/* 端末の時計のずれ。記録係は時刻をデータベースの時計に直して送るので、こちらも同じ時計で数える。
+   同時接続の枠（100台）を使い続けないよう、ずれを測るときだけつなぎ、すぐ切る */
+let skew = 0; const now = () => Date.now() + skew;
+let sync = null; function tune() {
+  if (!window.firebase || !M) return; clearTimeout(sync); let db;
+  try { db = (firebase.apps[0] || firebase.initializeApp({ databaseURL: window.MON_SDK || DB })).database(); } catch (e) { return; }
+  const off = db.ref('.info/serverTimeOffset'), on = db.ref('.info/connected'); let v = null;
+  const end = ok => { off.off(); on.off(); db.goOffline(); clearTimeout(sync); sync = setTimeout(tune, ok ? 600000 : 30000); };
+  off.on('value', s => { v = s.val(); }); on.on('value', s => { if (s.val()) setTimeout(() => { if (typeof v === 'number') { skew = v; clock(); } end(typeof v === 'number'); }, 0); });
+  sync = setTimeout(() => end(false), 15000); db.goOnline();
+}
 const P = s => { try { return typeof s === 'string' ? JSON.parse(s) : null; } catch (e) { return null; } };
 const el = (t, x, c) => { const e = document.createElement(t); e.textContent = x; if (c) e.className = c; return e; };
 const msg = (...k) => { $('#msg').replaceChildren(...k); $('#msg').hidden = false; $('#b').hidden = true; };
@@ -58,7 +70,7 @@ const msg = (...k) => { $('#msg').replaceChildren(...k); $('#msg').hidden = fals
 function clock() {
   if (!D) return; const t = D.tm, B = document.body; let st = '', tx = '', small = false, ot = false, over = false, low = false;
   if (D.fin) { st = '試合終了'; tx = D.kind === 'both' ? '両者失格' : D.kind === 'draw' ? '引き分け' : D.kind === 'ai' ? '相打ち' : ''; small = true; }
-  else if (t) { const left = t.run ? Math.max(0, t.run - Date.now()) : t.left; ot = !!t.ot; over = !t.free && (!!t.over || !!t.run && !left);
+  else if (t) { const left = t.run ? Math.max(0, t.run - now()) : t.left; ot = !!t.ot; over = !t.free && (!!t.over || !!t.run && !left);
     if (t.free) { st = '時間無制限'; tx = ''; }
     else { st = ot ? '延長戦' + nth(t.n) + (over ? ' 終了' : '') : over ? '時間です' : !t.run && t.used ? '止め' : ''; tx = fmt(left); low = !!t.run && !over && left <= 10000; } }
   if ($('#st').textContent !== st) $('#st').textContent = st; if ($('#tx').textContent !== tx) $('#tx').textContent = tx; $('#tx').classList.toggle('s', small);
@@ -90,7 +102,7 @@ async function loop() {
 }
 if (!M) msg(el('div', 'URLに大会の指定がありません。'), el('div', 'アプリの「コートで入力」にある「モニター表示を開く」から開いてください。'));
 else if (C) loop(); else pick();
-setInterval(clock, 100);
+setInterval(clock, 100); tune(); document.addEventListener('visibilitychange', () => { if (!document.hidden) tune(); });
 /* 画面が消えないようにする */
 let wl = null; const awake = () => { if ('wakeLock' in navigator && !wl) navigator.wakeLock.request('screen').then(w => { wl = w; w.addEventListener('release', () => { wl = null; }); }).catch(() => {}); };
 awake(); document.addEventListener('visibilitychange', () => { if (!document.hidden) awake(); }); document.addEventListener('click', awake);
