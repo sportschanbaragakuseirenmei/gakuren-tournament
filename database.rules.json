@@ -42,7 +42,25 @@
       ".read": "(auth != null && auth.token.email === 'unei@example.com')",
       ".write": "(auth != null && auth.token.email === 'unei@example.com')",
       "$org": {
-        ".read": "(auth != null && data.child('mail').isString() && auth.token.email === data.child('mail').val())"
+        ".read": "(auth != null && data.child('mail').isString() && auth.token.email === data.child('mail').val()) || (auth != null && $org === 'u' + auth.uid)",
+        ".write": "auth != null && auth.token.email_verified === true && $org === 'u' + auth.uid && !data.exists() && newData.child('mail').val() === auth.token.email && newData.child('name').isString() && newData.child('name').val() === root.child('apply').child('req').child(auth.uid).child('name').val()",
+        "$f": {
+          ".validate": "newData.isString() && newData.val().length < 300"
+        }
+      }
+    },
+    "apply": {
+      ".read": "(auth != null && auth.token.email === 'unei@example.com')",
+      ".write": "(auth != null && auth.token.email === 'unei@example.com')",
+      "req": {
+        "$u": {
+          ".read": "auth != null && auth.uid === $u",
+          ".write": "auth != null && auth.uid === $u && !data.exists() && root.child('apply').child('key').isString() && newData.child('key').val() === root.child('apply').child('key').val()",
+          ".validate": "newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 40",
+          "$f": {
+            ".validate": "newData.isNumber() || newData.isString() && newData.val().length < 300"
+          }
+        }
       }
     },
     "live": {

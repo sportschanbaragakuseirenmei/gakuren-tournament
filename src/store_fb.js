@@ -5,10 +5,12 @@
    大会運営は orgs/<番号>={name,mail,pass} に置き、その人が作った大会の org にその番号が入る。守るのはデータベースのルール。code：URLに入る「大会-乱数」。
    大会ごとに v-<code>@example.com や k-<code>@example.com のログインを作り、その大会だけを使えるようにする */
 function fbStore(cfg, H, kind = '', code = '') {
-  const mailOf = (k, c) => k + '-' + c + '@example.com', only = code.split('-')[0], NODE = { v: 'pub', k: 'staff' };
+  const self = kind === 'm'; // 受付フォームから自分で登録した大会運営。番号は u<uid>、ログインは本人のメール。入ったあとは 'o' と同じ
+  const mailOf = (k, c) => k + '-' + c + '@example.com',  NODE = { v: 'pub', k: 'staff' }; let only = code.split('-')[0];
   const app = firebase.initializeApp(cfg, kind ? 'page-' + kind + '-' + code : undefined), // ログインはURLごとに分ける。同じ名前だと、別のURLを開いたタブどうしでログアウトさせ合う
      auth = app.auth(), db = app.database(); if (window.FB_EMU) { auth.useEmulator('http://127.0.0.1:' + FB_EMU.auth, { disableWarnings: true }); db.useEmulator('127.0.0.1', FB_EMU.db); }
-  const MAIL = kind ? mailOf(kind, code) : 'unei@example.com', ROLE = { [MAIL]: { v: 'view', k: 'court' }[kind] || 'admin' }, QK = 'gakurenTBq/' + (code || 'unei') + '/', me = sessionStorage.tbTab || (sessionStorage.tbTab = Math.random().toString(36).slice(2));
+  if (self) { kind = 'o'; auth.languageCode = 'ja'; }
+  let MAIL = self ? '' : kind ? mailOf(kind, code) : 'unei@example.com'; const ROLE = { [MAIL]: { v: 'view', k: 'court' }[kind] || 'admin' }, QK = 'gakurenTBq/' + (self ? 'mail' : code || 'unei') + '/', me = sessionStorage.tbTab || (sessionStorage.tbTab = Math.random().toString(36).slice(2));
   db.goOffline(); // 同時接続の枠（無料は100台）を使うのは、運営とコート係だけにする
   let q = [], cur = null, off = null, on = false, raw = {}, seen = {}, tick = 0, lost = 0, got = false;
   if (kind !== 'v') try { Object.keys(localStorage).filter(k => k.startsWith(QK)).forEach(k => { q.push(...JSON.parse(localStorage[k])); localStorage.removeItem(k); }); } catch (e) {}
@@ -48,22 +50,38 @@ function fbStore(cfg, H, kind = '', code = '') {
     async share(k, id, o, pw) { const c = id + '-' + rnd(); await mk(mailOf(k, c), pw); await db.ref(NODE[k] + '/' + id).set({ ...(k === 'v' ? { i: info(o) } : {}), mail: mailOf(k, c) }); return c; },
     // 大会運営。作り直すと前のURLは使えなくなり、大会はそのまま引き継ぐ。止めると、名前だけ残してログインを無効にする
     async orgSet(id, name, pw) { const add = !id, c = (id = id || 'g' + Date.now().toString(36) + rnd()) + '-' + rnd(); await db.ref('orgs/' + id + '/name').set(name); try { await mk(mailOf('o', c), pw); } catch (e) { if (add) db.ref('orgs/' + id).remove(); throw e; } await db.ref('orgs/' + id).set({ name, mail: mailOf('o', c), code: c, pass: pw }); return id; },
-    orgOff: (id, name) => db.ref('orgs/' + id).set(name ? { name } : null),
+    // 受付フォームから登録した人（u…）は、止めるときにメールを控えておき、再開で戻す。一覧から消すときは申し込みも消し、もう一度入るには申込用の合言葉が要る
+    orgOff: async (id, name) => { const m = id[0] === 'u' && name && (await db.ref('orgs/' + id + '/mail').once('value')).val(); await db.ref('orgs/' + id).set(name ? { name, ...(m ? { was: m } : {}) } : null); if (!name && id[0] === 'u') await db.ref('apply/req/' + id.slice(1)).remove(); },
+    orgOn: (id, o) => db.ref('orgs/' + id).set({ name: o.name, mail: o.was }),
+    setKey: k => db.ref('apply/key').set(k || null),
+    st: '', who: '',
+    // 申し込み：ログインを作り、申込用の合言葉が合っていれば申し込みを残して、認証メールを送る。合わなければログインごと消す
+    async join(name, key, mail, pw) { hold = true; try { const u = (await auth.createUserWithEmailAndPassword(mail, pw)).user; try { await send('apply/req/' + u.uid, { name, key, mail: u.email, at: Date.now() }); } catch (e) { await u.delete().catch(() => {}); throw e.message === '401' ? { code: 'join/key' } : e; } await S.mailTo(u).catch(() => { S.bad = true; }); } finally { hold = false; await enter(auth.currentUser); } },
+    async mailTo(u = auth.currentUser) { S.bad = false; const back = { url: location.origin + location.pathname + '?u=1' }; try { await u.sendEmailVerification(back); } catch (e) { if (/continue-ur/.test(e.code)) await u.sendEmailVerification(); else throw e; } },
+    signin: (mail, pw) => auth.signInWithEmailAndPassword(mail, pw), async check() { await auth.currentUser.reload(); await auth.currentUser.getIdToken(true); await enter(auth.currentUser); }, forgot: mail => auth.sendPasswordResetEmail(mail),
     unshare: (k, id) => db.ref(NODE[k] + '/' + id).remove(),
     // スプレッドシートを読むときだけ、別にGoogleの許可をもらう
     async google() { const a = firebase.apps.find(x => x.name === 'sheets') || firebase.initializeApp(cfg, 'sheets'), p = new firebase.auth.GoogleAuthProvider(); p.addScope('https://www.googleapis.com/auth/spreadsheets.readonly'); p.setCustomParameters({ prompt: 'select_account' }); const r = await a.auth().signInWithPopup(p); a.auth().signOut(); return { token: r.credential.accessToken, email: (r.user && r.user.email) || '' }; },
     // モニター表示用。live/<大会>/<コート> は誰でも読める。書けないとき（ルールが古いなど）は、入力のじゃまをしないよう黙って諦める
     live(m, c, j) { if (S.role && S.role !== 'view') db.ref('live/' + m + '/' + c).set(j).catch(() => {}); }, skew: () => skew,
     pending: () => q.length + lost };
+  let hold = false;
+  const send = async (p, v) => { const r = await fetch(`${base[0]}/${p}.json?${base[1]}auth=${await auth.currentUser.getIdToken()}`, { method: 'PUT', body: JSON.stringify(v) }); if (!r.ok) throw Error(r.status); };
+  // 自分で登録した人が入るところ。メールの確認が済んでいれば、最初の1回だけ大会運営として登録する
+  const enter = async u => { if (hold) return; S.st = ''; S.who = u ? u.email : ''; if (!u) return boot(u); only = 'u' + u.uid; MAIL = u.email;
+    if (!u.emailVerified) S.st = 'wait'; else try { let w = await get('orgs/' + only).catch(e => { if (e.message !== '401') throw e; return null; }); if (!w) { const n = await get('apply/req/' + u.uid + '/name'); if (n) { await u.getIdToken(true); await send('orgs/' + only, { name: n, mail: u.email }).then(() => { w = { mail: MAIL }; }, e => { if (e.message !== '401') throw e; }); } } if (!w || w.mail !== MAIL) S.st = 'stop'; } catch (e) { S.st = 'net'; }
+    boot(u); };
   let skew = 0; db.ref('.info/serverTimeOffset').on('value', s => { skew = s.val() || 0; }); // 端末の時計のずれ。モニターに送る時刻を直すのに使う
   db.ref('.info/connected').on('value', s => { on = !!s.val(); H.net(on || !S.role || S.role === 'view', q.length + lost); if (on) flush(); });
   // 止められた大会運営は、開いている画面からも出す
-  const stop = () => { if (!S.role) return; H.note('このURLは使えなくなっています。全体の運営に確認してください。'); auth.signOut(); };
+  const stop = () => { if (!S.role) return; H.note(self ? 'このアカウントは使えなくなっています。全体の運営に確認してください。' : 'このURLは使えなくなっています。全体の運営に確認してください。'); auth.signOut(); };
   const orgs = () => { const r = db.ref(kind ? 'orgs/' + only : 'orgs'), f = r.on('value', s => { const w = s.val(); if (kind) { if (!w || w.mail !== MAIL) return stop(); H.orgs({ [only]: w }); } else H.orgs(w || {}); later(); }, () => { if (kind) stop(); else H.orgs(null); }); return () => r.off('value', f); };
-  let mo = null, oo = null; auth.onAuthStateChanged(u => { S.role = u ? ROLE[u.email] || '' : ''; if (u && code && !S.role) return auth.signOut(); // 別の大会のログインが残っていたら入り直す
+  const keyOn = () => { const r = db.ref('apply/key'), f = r.on('value', s => { S.key = s.val() || ''; later(); }, () => { S.key = undefined; }); return () => r.off('value', f); };
+  let mo = null, oo = null; const boot = u => { S.role = self ? (u && !S.st ? 'admin' : '') : u ? ROLE[u.email] || '' : ''; if (u && code && !S.role) return auth.signOut(); // 別の大会のログインが残っていたら入り直す
     const mr = kind === 'o' ? db.ref('meets').orderByChild('org').equalTo(JSON.stringify(only)) : db.ref(kind ? 'meets/' + only : 'meets'); if (mo) mr.off('value', mo); mo = null; if (oo) oo(); oo = null; if (off) off(); off = null; cur = null; raw = {}; H.meets({}); H.events({}); at = 0; busy = false; if (S.role && S.role !== 'view') db.goOnline(); else db.goOffline(); if (!S.role) { got = true; H.ready(true); return H.render(); } if (S.role === 'view') return V.pull();
-    if (!kind || kind === 'o') { if (kind) H.note(''); oo = orgs(); }
-    mo = mr.on('value', s => { const w = s.val(), v = kind && kind !== 'o' ? w ? { [only]: w } : {} : w || {}, o = {}; for (const id in v) { o[id] = {}; for (const k in v[id]) o[id][k] = P(v[id][k]); } H.meets(o); H.ready(true); H.render(); flush(); }, () => { if (kind === 'o') { H.ready(true); return stop(); } H.meets({}); H.ready(true); H.render(); H.note(kind ? 'このURLは使えなくなっています。運営に新しいURLを確認してください。' : 'データを読み込めませんでした。ページを開き直してください。'); }); });
+    if (!kind || kind === 'o') { if (kind) H.note(''); const a = orgs(), b = kind ? () => {} : keyOn(); oo = () => { a(); b(); }; }
+    mo = mr.on('value', s => { const w = s.val(), v = kind && kind !== 'o' ? w ? { [only]: w } : {} : w || {}, o = {}; for (const id in v) { o[id] = {}; for (const k in v[id]) o[id][k] = P(v[id][k]); } H.meets(o); H.ready(true); H.render(); flush(); }, () => { if (kind === 'o') { H.ready(true); return stop(); } H.meets({}); H.ready(true); H.render(); H.note(kind ? 'このURLは使えなくなっています。運営に新しいURLを確認してください。' : 'データを読み込めませんでした。ページを開き直してください。'); }); };
+  auth.onAuthStateChanged(self ? enter : boot);
   addEventListener('beforeunload', e => { if (lost) e.preventDefault(); });
   return S;
 }

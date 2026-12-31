@@ -13,6 +13,8 @@ const R = { rules: {
     $ev: { res: { $k: { '.write': `${K} && root.child('events').child($meet).child($ev).child('f').exists()`, '.validate': res + 2000 } } } } },
   pub: { '.write': U, $meet: { '.read': has('data'), '.write': O } },
   staff: { '.write': U, $meet: { '.write': O } },
-  orgs: { '.read': U, '.write': U, $org: { '.read': has('data') } },
+  // 受付フォーム。申込用の合言葉（apply/key）が合えば申し込みを残せ、メールの確認が済んだ本人だけが、まだ登録のない自分の番号（u<uid>）で大会運営になれる
+  orgs: { '.read': U, '.write': U, $org: { '.read': `${has('data')} || (auth != null && $org === 'u' + auth.uid)`, '.write': `auth != null && auth.token.email_verified === true && $org === 'u' + auth.uid && !data.exists() && newData.child('mail').val() === auth.token.email && newData.child('name').isString() && newData.child('name').val() === root.child('apply').child('req').child(auth.uid).child('name').val()`, $f: { '.validate': res + 300 } } },
+  apply: { '.read': U, '.write': U, req: { $u: { '.read': 'auth != null && auth.uid === $u', '.write': "auth != null && auth.uid === $u && !data.exists() && root.child('apply').child('key').isString() && newData.child('key').val() === root.child('apply').child('key').val()", '.validate': "newData.child('name').isString() && newData.child('name').val().length > 0 && newData.child('name').val().length <= 40", $f: { '.validate': "newData.isNumber() || newData.isString() && newData.val().length < 300" } } } },
   live: { '.read': true, $meet: { $court: { '.write': [U, K, O].join(' || '), '.validate': res + 3000 } } } } };
 fs.writeFileSync(__dirname + '/database.rules.json', JSON.stringify(R, null, 2) + '\n');
