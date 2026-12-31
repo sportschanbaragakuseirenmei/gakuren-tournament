@@ -86,6 +86,7 @@ function bestPairs(ids, cost, rnd) {
     const v = P.reduce((q, [a, b]) => q + c(a, b), 0); if (v < bv) { bv = v; best = P; } }
   return best.map(p => p.sort((a, b) => a - b).map(i => ids[i]));
 }
+const byePt = o => o.ptB == null ? o.ptW : o.ptB; // 不戦勝の点。決めていなければ勝ちと同じ
 function swissPair(ev, rnd = Math.random) {
   const o = { ...DEF_OPT, ...ev.opt }, rds = ev.rds || [], P = swissIn(ev), by = Object.fromEntries(P.map(p => [p.id, p])), bye = (id, b) => b ? [id, null] : null;
   if (!rds.length) {
@@ -96,7 +97,8 @@ function swissPair(ev, rnd = Math.random) {
   const T = solve(ev).st.S.rows, pt = Object.fromEntries(T.map(r => [r.id, r.pts / (o.ptW || 1)])), met = {}, had = new Set();
   rds.forEach(R => R.forEach(([a, b]) => { if (!b) return had.add(a); met[a + '|' + b] = met[b + '|' + a] = (met[a + '|' + b] || 0) + 1; }));
   const L = T.map(r => r.id).filter(id => by[id]); let b = null;
-  if (L.length % 2) { let i = L.length - 1; while (i >= 0 && had.has(L[i])) i--; b = L.splice(i < 0 ? L.length - 1 : i, 1)[0]; } // 不戦勝は、まだ受けていない人のうち、いちばん下の人
+  // 不戦勝は、その時点で勝ち点がいちばん低い人の中から選ぶ。その中では、まだ不戦勝のない人、順位が下の人の順で、まったく同じなら抽選
+  if (L.length % 2) { const Q = T.filter(r => by[r.id]), lo = Math.min(...Q.map(r => r.pts)); let c = Q.filter(r => r.pts === lo); if (c.some(r => !had.has(r.id))) c = c.filter(r => !had.has(r.id)); const k = Math.max(...c.map(r => r.rank)); c = c.filter(r => r.rank === k); b = c[Math.floor(rnd() * c.length)].id; L.splice(L.indexOf(b), 1); }
   const r = bestPairs(L, (x, y) => 1e6 * (met[x + '|' + y] || 0) + 1000 * (pt[x] - pt[y]) ** 2 + (o.separate && keyOf(by[x]) && keyOf(by[x]) === keyOf(by[y]) ? 10 : 0), rnd);
   return b ? [...r, bye(b, 1)] : r;
 }
@@ -186,7 +188,7 @@ function standings(ev, g, ids, ms, o) {
     x.f += +m.res.sa || 0; x.ag += +m.res.sb || 0; y.f += +m.res.sb || 0; y.ag += +m.res.sa || 0; };
   fin.forEach(m => score(S, m, true));
   // スイス式：不戦勝は勝ちの点だけを足す。opp は、対戦した相手の勝ち点の平均（強い相手と当たった人を上にする）
-  if (sw) { ids.forEach(id => { S[id].bye = 0; S[id].opp = 0; }); ev.rds.forEach(R => R.forEach(([a, b]) => { if (!b && S[a]) { S[a].bye++; S[a].w++; S[a].pts += o.ptW; } })); const O = {}; fin.forEach(m => { (O[m.pa] = O[m.pa] || []).push(m.pb); (O[m.pb] = O[m.pb] || []).push(m.pa); }); ids.forEach(id => { const q = (O[id] || []).filter(x => S[x]); if (q.length) S[id].opp = Math.round(q.reduce((t, x) => t + S[x].pts, 0) / q.length * 100) / 100; }); }
+  if (sw) { ids.forEach(id => { S[id].bye = 0; S[id].opp = 0; }); ev.rds.forEach(R => R.forEach(([a, b]) => { if (!b && S[a]) { S[a].bye++; S[a].w++; S[a].pts += byePt(o); } })); const O = {}; fin.forEach(m => { (O[m.pa] = O[m.pa] || []).push(m.pb); (O[m.pb] = O[m.pb] || []).push(m.pa); }); ids.forEach(id => { const q = (O[id] || []).filter(x => S[x]); if (q.length) S[id].opp = Math.round(q.reduce((t, x) => t + S[x].pts, 0) / q.length * 100) / 100; }); }
   const val = { pts: (id) => S[id].pts, diff: id => S[id].f - S[id].ag, f: id => S[id].f,
     opp: id => S[id].opp,
     h2h: (id, list) => { if (sw && list.length > 2) return 0; const T = {}; list.forEach(i => { T[i] = { w: 0, d: 0, l: 0, pts: 0, f: 0, ag: 0 }; }); fin.forEach(m => score(T, m)); return T[id].pts; } };
