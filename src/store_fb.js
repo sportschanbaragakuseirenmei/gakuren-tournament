@@ -51,12 +51,12 @@ function fbStore(cfg, H, kind = '', code = '') {
     // 大会運営。作り直すと前のURLは使えなくなり、大会はそのまま引き継ぐ。止めると、名前だけ残してログインを無効にする
     async orgSet(id, name, pw) { const add = !id, c = (id = id || 'g' + Date.now().toString(36) + rnd()) + '-' + rnd(); await db.ref('orgs/' + id + '/name').set(name); try { await mk(mailOf('o', c), pw); } catch (e) { if (add) db.ref('orgs/' + id).remove(); throw e; } await db.ref('orgs/' + id).set({ name, mail: mailOf('o', c), code: c, pass: pw }); return id; },
     // 受付フォームから登録した人（u…）は、止めるときにメールを控えておき、再開で戻す。一覧から消すときは申し込みも消し、もう一度入るには申込用の合言葉が要る
-    orgOff: async (id, name) => { const m = id[0] === 'u' && name && (await db.ref('orgs/' + id + '/mail').once('value')).val(); await db.ref('orgs/' + id).set(name ? { name, ...(m ? { was: m } : {}) } : null); if (!name && id[0] === 'u') await db.ref('apply/req/' + id.slice(1)).remove(); },
-    orgOn: (id, o) => db.ref('orgs/' + id).set({ name: o.name, mail: o.was }),
+    orgOff: async (id, name) => { const w = id[0] === 'u' && name && (await db.ref('orgs/' + id).once('value')).val() || {}, m = w.mail; await db.ref('orgs/' + id).set(name ? { name, ...(m ? { was: m } : {}), ...(w.no ? { no: w.no } : {}) } : null); if (!name && id[0] === 'u') await db.ref('apply/req/' + id.slice(1)).remove(); },
+    orgOn: (id, o) => db.ref('orgs/' + id).set({ name: o.name, mail: o.was, ...(o.no ? { no: o.no } : {}) }),
     setKey: k => db.ref('apply/key').set(k || null),
     st: '', who: '',
     // 申し込み：ログインを作り、申込用の合言葉が合っていれば申し込みを残して、認証メールを送る。合わなければログインごと消す
-    async join(name, key, mail, pw, agree) { hold = true; try { const u = (await auth.createUserWithEmailAndPassword(mail, pw)).user; try { await send('apply/req/' + u.uid, { name, key, mail: u.email, at: Date.now(), agree }); } catch (e) { await u.delete().catch(() => {}); throw e.message === '401' ? { code: 'join/key' } : e; } await S.mailTo(u).catch(() => { S.bad = true; }); } finally { hold = false; await enter(auth.currentUser); } },
+    async join(name, no, key, mail, pw, agree) { hold = true; try { const u = (await auth.createUserWithEmailAndPassword(mail, pw)).user; try { await send('apply/req/' + u.uid, { name, no, key, mail: u.email, at: Date.now(), agree }); } catch (e) { await u.delete().catch(() => {}); throw e.message === '401' ? { code: 'join/key' } : e; } await S.mailTo(u).catch(() => { S.bad = true; }); } finally { hold = false; await enter(auth.currentUser); } },
     async mailTo(u = auth.currentUser) { S.bad = false; const back = { url: location.origin + location.pathname + '?u=1' }; try { await u.sendEmailVerification(back); } catch (e) { if (/continue-ur/.test(e.code)) await u.sendEmailVerification(); else throw e; } },
     signin: (mail, pw) => auth.signInWithEmailAndPassword(mail, pw), async check() { await auth.currentUser.reload(); await auth.currentUser.getIdToken(true); await enter(auth.currentUser); }, forgot: mail => auth.sendPasswordResetEmail(mail),
     unshare: (k, id) => db.ref(NODE[k] + '/' + id).remove(),
@@ -69,7 +69,7 @@ function fbStore(cfg, H, kind = '', code = '') {
   const send = async (p, v) => { const r = await fetch(`${base[0]}/${p}.json?${base[1]}auth=${await auth.currentUser.getIdToken()}`, { method: 'PUT', body: JSON.stringify(v) }); if (!r.ok) throw Error(r.status); };
   // 自分で登録した人が入るところ。メールの確認が済んでいれば、最初の1回だけ大会運営として登録する
   const enter = async u => { if (hold) return; S.st = ''; S.who = u ? u.email : ''; if (!u) return boot(u); only = 'u' + u.uid; MAIL = u.email;
-    if (!u.emailVerified) S.st = 'wait'; else try { let w = await get('orgs/' + only).catch(e => { if (e.message !== '401') throw e; return null; }); if (!w) { const n = await get('apply/req/' + u.uid + '/name'); if (n) { await u.getIdToken(true); await send('orgs/' + only, { name: n, mail: u.email }).then(() => { w = { mail: MAIL }; }, e => { if (e.message !== '401') throw e; }); } } if (!w || w.mail !== MAIL) S.st = 'stop'; } catch (e) { S.st = 'net'; }
+    if (!u.emailVerified) S.st = 'wait'; else try { let w = await get('orgs/' + only).catch(e => { if (e.message !== '401') throw e; return null; }); if (!w) { const q = await get('apply/req/' + u.uid); if (q) { await u.getIdToken(true); await send('orgs/' + only, { name: q.name, mail: u.email, ...(q.no ? { no: q.no } : {}) }).then(() => { w = { mail: MAIL }; }, e => { if (e.message !== '401') throw e; }); } } if (!w || w.mail !== MAIL) S.st = 'stop'; } catch (e) { S.st = 'net'; }
     boot(u); };
   let skew = 0; db.ref('.info/serverTimeOffset').on('value', s => { skew = s.val() || 0; }); // 端末の時計のずれ。モニターに送る時刻を直すのに使う
   db.ref('.info/connected').on('value', s => { on = !!s.val(); H.net(on || !S.role || S.role === 'view', q.length + lost); if (on) flush(); });
