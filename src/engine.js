@@ -1,10 +1,11 @@
 /* ===== 対戦表エンジン（画面に依存しない計算だけ） =====
- * 種目 ev = { players:[{id,name,univ,no,seed,grp}], fmt:'single'|'double'|'league'|'leagueko',
+ * 種目 ev = { players:[{id,name,univ,no,seed,grp}], fmt:'single'|'double'|'league'|'leagueko'|'swiss',
+ *   rds:[[[id,id],[id,null]]] スイス式の回戦ごとの組（null は不戦勝）, out:[id] スイス式の途中棄権,
  *   opt:{...}, slots:[id|null], groups:[[id]], res:{試合キー:{a,b,w,sa,sb,kind,memo,court}}, man:{組:[id]} }
  * 表は slots / groups と res から毎回計算し直す。途中の結果を直すと、その先も自動で変わる。 */
 const DEF_OPT = { third: true, reset: true, need: 1, needSF: 1, needF: 2, needP: 1,
   groups: 2, advance: 2, draw: false, ptW: 3, ptD: 1, ptL: 0,
-  tie: 'h2h', draw_mode: 'random', separate: true };
+  tie: 'h2h', draw_mode: 'random', separate: true, rounds: 0 };
 const pow2 = n => { let s = 2; while (s < n) s *= 2; return s; };
 function seedOrder(size) {
   let a = [1];
@@ -67,9 +68,44 @@ function makeGroups(players, o, rnd = Math.random) {
   return gs.map(g => g.map(p => p.id));
 }
 /* 「同じ大学」の判定。選手番号の頭2文字は大学ごとに決まっているので、「個人参加」でも所属が分かる */
+/* ----- スイス式 -----
+ * 全員が毎回戦を行い、勝ち点の近い相手と当たる。1度当たった相手とは当たらない。次の回戦の組は、前の回戦が全部終わってから作って rds に残す。 */
+const swissMax = n => Math.max(1, Math.min(15, n % 2 ? n : n - 1));
+const swissAuto = n => Math.min(swissMax(n), Math.max(1, Math.ceil(Math.log2(Math.max(2, n)))));
+const swissRounds = ev => Math.max((ev.rds || []).length, Math.min(swissMax(ev.players.length), (ev.opt || {}).rounds || swissAuto(ev.players.length)));
+const swissIn = ev => ev.players.filter(p => !(ev.out || []).includes(p.id));
+/* 罰点の合計が最小になる組を選ぶ。14人以下は全部の組み方を調べ、それより多いときは入れ替えで改善する */
+function bestPairs(ids, cost, rnd) {
+  const n = ids.length, C = ids.map((a, i) => ids.map((b, j) => i < j ? cost(a, b) + rnd() * .5 : 0)), c = (i, j) => i < j ? C[i][j] : C[j][i];
+  if (n <= 14) { const F = new Float64Array(1 << n).fill(Infinity), B = new Int8Array(1 << n), all = (1 << n) - 1; F[all] = 0;
+    for (let s = all - 1; s >= 0; s--) { let i = 0; while (s >> i & 1) i++; for (let j = i + 1; j < n; j++) if (!(s >> j & 1)) { const v = c(i, j) + F[s | 1 << i | 1 << j]; if (v < F[s]) { F[s] = v; B[s] = j; } } }
+    const out = []; for (let s = 0; s !== all;) { let i = 0; while (s >> i & 1) i++; out.push([ids[i], ids[B[s]]]); s |= 1 << i | 1 << B[s]; } return out; }
+  let best = null, bv = Infinity;
+  for (let t = 0; t < 24; t++) { const o = ids.map((_, i) => [i, i + rnd() * t]).sort((x, y) => x[1] - y[1]).map(x => x[0]), P = []; for (let i = 0; i < n; i += 2) P.push([o[i], o[i + 1]]);
+    for (let go = true; go;) { go = false; for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) { const [a, b] = P[i], [d, e] = P[j], v = c(a, b) + c(d, e), x = c(a, d) + c(b, e), y = c(a, e) + c(b, d); if (Math.min(x, y) < v - 1e-6) { [P[i], P[j]] = x <= y ? [[a, d], [b, e]] : [[a, e], [b, d]]; go = true; } } }
+    const v = P.reduce((q, [a, b]) => q + c(a, b), 0); if (v < bv) { bv = v; best = P; } }
+  return best.map(p => p.sort((a, b) => a - b).map(i => ids[i]));
+}
+function swissPair(ev, rnd = Math.random) {
+  const o = { ...DEF_OPT, ...ev.opt }, rds = ev.rds || [], P = swissIn(ev), by = Object.fromEntries(P.map(p => [p.id, p])), bye = (id, b) => b ? [id, null] : null;
+  if (!rds.length) {
+    let L = P.slice(); if (o.draw_mode === 'order') { const out = []; for (let i = 0; i < L.length; i += 2) out.push([L[i].id, L[i + 1] ? L[i + 1].id : null]); return out; }
+    L = shuffle(L, rnd); let b = null; if (L.length % 2) { const i = L.findIndex(p => !(p.seed > 0)); b = L.splice(Math.max(0, i), 1)[0]; }
+    const r = bestPairs(L.map(p => p.id), (x, y) => (by[x].seed > 0 && by[y].seed > 0 ? 1000 : 0) + (o.separate && keyOf(by[x]) && keyOf(by[x]) === keyOf(by[y]) ? 10 : 0), rnd); return b ? [...r, bye(b.id, 1)] : r;
+  }
+  const T = solve(ev).st.S.rows, pt = Object.fromEntries(T.map(r => [r.id, r.pts / (o.ptW || 1)])), met = {}, had = new Set();
+  rds.forEach(R => R.forEach(([a, b]) => { if (!b) return had.add(a); met[a + '|' + b] = met[b + '|' + a] = (met[a + '|' + b] || 0) + 1; }));
+  const L = T.map(r => r.id).filter(id => by[id]); let b = null;
+  if (L.length % 2) { let i = L.length - 1; while (i >= 0 && had.has(L[i])) i--; b = L.splice(i < 0 ? L.length - 1 : i, 1)[0]; } // 不戦勝は、まだ受けていない人のうち、いちばん下の人
+  const r = bestPairs(L, (x, y) => 1e6 * (met[x + '|' + y] || 0) + 1000 * (pt[x] - pt[y]) ** 2 + (o.separate && keyOf(by[x]) && keyOf(by[x]) === keyOf(by[y]) ? 10 : 0), rnd);
+  return b ? [...r, bye(b, 1)] : r;
+}
+const rematches = ev => { const R = ev.rds || [], last = R[R.length - 1] || [], old = new Set(R.slice(0, -1).flat().filter(p => p[1]).map(p => p.slice().sort().join('|'))); return last.filter(p => p[1] && old.has(p.slice().sort().join('|'))); };
+function buildSwiss(ev, o, ms) { ev.rds.forEach((R, i) => { let c = 0; const N = R.filter(p => p[1]).length; R.forEach(([a, b]) => { if (!b) return; ms.push({ k: i + 1 + '-' + (++c), sec: 'S', g: 'S', r: i + 1, R: swissRounds(ev), n: c, a: { t: 'P', id: a }, b: { t: 'P', id: b }, fr: (c - 1) / N, label: i + 1 + '回戦', need: o.need }); }); }); }
 const keyOf = p => { const m = String(p.no || '').normalize('NFKC').toLowerCase().match(/^([a-z]{2})\d{2,4}$/); return m ? m[1] : /^(個人参加|個人|無所属)$/.test(p.univ || '') ? '' : p.univ || ''; };
 function drawEvent(ev, rnd = Math.random) {
   const o = { ...DEF_OPT, ...ev.opt };
+  if (ev.fmt === 'swiss') return { slots: null, groups: null, rds: [swissPair({ ...ev, rds: null, out: [] }, rnd)], out: [] };
   if (ev.fmt === 'single' || ev.fmt === 'double')
     return { slots: place(ev.players.map(p => ({ v: p.id, key: keyOf(p), seed: p.seed })), { random: o.draw_mode === 'random', separate: o.separate, rnd }), groups: null };
   return { slots: null, groups: makeGroups(ev.players, ev.fmt === 'league' && !o.multi ? { ...o, groups: o.groups } : o, rnd) };
@@ -134,6 +170,7 @@ function koFromGroups(groups, adv) {
 function build(ev) {
   const o = { ...DEF_OPT, ...ev.opt }, ms = [], P = id => id ? { t: 'P', id } : null;
   if (ev.slots && ev.fmt === 'single') buildSingle(ev.slots.map(P), o, ms);
+  if (ev.rds && ev.fmt === 'swiss') buildSwiss(ev, o, ms);
   if (ev.slots && ev.fmt === 'double') buildDouble(ev.slots.map(P), o, ms);
   if (ev.groups) { buildLeague(ev.groups, o, ms); if (ev.fmt === 'leagueko') { const s = koFromGroups(ev.groups, o.advance); if (s) buildSingle(s, o, ms); } }
   return ms;
@@ -141,23 +178,27 @@ function build(ev) {
 
 function standings(ev, g, ids, ms, o) {
   const S = {}; ids.forEach(id => { S[id] = { id, n: 0, w: 0, d: 0, l: 0, pts: 0, f: 0, ag: 0 }; });
-  const mine = ms.filter(m => m.sec === 'G' && m.g === g), fin = mine.filter(m => m.st === 'done');
+  const sw = g === 'S' && !ev.groups, mine = ms.filter(m => (sw || m.sec === 'G') && m.g === g), fin = mine.filter(m => m.st === 'done');
   const score = (T, m, add) => { const x = T[m.pa], y = T[m.pb]; if (!x || !y) return; const k = m.res.kind;
     const pt = s => { if (add) { x.n++; y.n++; } };
-    pt(); if (k === 'draw') { x.d++; y.d++; x.pts += o.ptD; y.pts += o.ptD; } else if (k === 'both') { x.l++; y.l++; x.pts += o.ptL; y.pts += o.ptL; }
+    pt(); if (k === 'draw') { x.d++; y.d++; x.pts += o.ptD; y.pts += o.ptD; } else if (k === 'both' || k === 'ai') { x.l++; y.l++; x.pts += o.ptL; y.pts += o.ptL; }
     else { const [W, L] = m.w === m.pa ? [x, y] : [y, x]; W.w++; L.l++; W.pts += o.ptW; L.pts += o.ptL; }
     x.f += +m.res.sa || 0; x.ag += +m.res.sb || 0; y.f += +m.res.sb || 0; y.ag += +m.res.sa || 0; };
   fin.forEach(m => score(S, m, true));
+  // スイス式：不戦勝は勝ちの点だけを足す。opp は、対戦した相手の勝ち点の平均（強い相手と当たった人を上にする）
+  if (sw) { ids.forEach(id => { S[id].bye = 0; S[id].opp = 0; }); ev.rds.forEach(R => R.forEach(([a, b]) => { if (!b && S[a]) { S[a].bye++; S[a].w++; S[a].pts += o.ptW; } })); const O = {}; fin.forEach(m => { (O[m.pa] = O[m.pa] || []).push(m.pb); (O[m.pb] = O[m.pb] || []).push(m.pa); }); ids.forEach(id => { const q = (O[id] || []).filter(x => S[x]); if (q.length) S[id].opp = Math.round(q.reduce((t, x) => t + S[x].pts, 0) / q.length * 100) / 100; }); }
   const val = { pts: (id) => S[id].pts, diff: id => S[id].f - S[id].ag, f: id => S[id].f,
-    h2h: (id, list) => { const T = {}; list.forEach(i => { T[i] = { w: 0, d: 0, l: 0, pts: 0, f: 0, ag: 0 }; }); fin.forEach(m => score(T, m)); return T[id].pts; } };
-  const crit = o.tie === 'diff' ? ['pts', 'diff', 'f', 'h2h'] : ['pts', 'h2h', 'diff', 'f'];
+    opp: id => S[id].opp,
+    h2h: (id, list) => { if (sw && list.length > 2) return 0; const T = {}; list.forEach(i => { T[i] = { w: 0, d: 0, l: 0, pts: 0, f: 0, ag: 0 }; }); fin.forEach(m => score(T, m)); return T[id].pts; } };
+  const crit = sw ? ['pts', 'opp', 'h2h', 'diff', 'f'] : o.tie === 'diff' ? ['pts', 'diff', 'f', 'h2h'] : ['pts', 'h2h', 'diff', 'f'];
   const split = (list, cs) => { if (list.length < 2 || !cs.length) return [list]; const by = new Map(); list.forEach(id => { const v = val[cs[0]](id, list); by.set(v, [...(by.get(v) || []), id]); });
     return [...by.keys()].sort((a, b) => b - a).flatMap(v => split(by.get(v), cs.slice(1))); };
-  const done = mine.length > 0 && fin.length === mine.length; let cl = split(ids, crit); const man = ev.man && ev.man[g];
-  const tied = done ? cl.filter(c => c.length > 1).flat() : [];
+  const done = mine.length > 0 && fin.length === mine.length && (!sw || ev.rds.length >= swissRounds(ev)); let cl = split(ids, crit); const man = ev.man && ev.man[g];
+  let top = 1; const low = c => { const x = sw && top > 3; top += c.length; return x; }; // スイス式で順位を手で決めるのは、3位以内にかかわる同順位だけ
+  const tied = done ? cl.filter(c => !low(c) && c.length > 1).flat() : [];
   if (done && man) cl = cl.flatMap(c => c.every(id => man.includes(id)) ? c.slice().sort((a, b) => man.indexOf(a) - man.indexOf(b)).map(id => [id]) : [c]);
   let rk = 1; const rows = [];
-  for (const c of cl) { for (const id of c) rows.push({ ...S[id], rank: rk, open: done && c.length > 1, tied: tied.includes(id) }); rk += c.length; }
+  for (const c of cl) { for (const id of c) rows.push({ ...S[id], rank: rk, open: done && c.length > 1 && !(sw && rk > 3), tied: tied.includes(id) }); rk += c.length; }
   return { rows, done, total: mine.length, fin: fin.length };
 }
 
@@ -170,7 +211,7 @@ const isAi = r => !!r && (r.kind === 'ai' || r.kind === 'both' && r.memo === '�
 function solve(ev) {
   const o = { ...DEF_OPT, ...ev.opt }, ms = build(ev), by = {}, stale = [], st = {}, res = ev.res || {};
   const side = s => { if (s.t === 'P') return s.id; if (s.t === 'G') { const T = st[s.g] || (st[s.g] = standings(ev, s.g, ev.groups[s.g.length > 1 ? +s.g.slice(1) - 1 : s.g.charCodeAt(0) - 65], ms, o)); if (!T.done) return undefined; const x = T.rows[s.r - 1]; return x && !x.open ? x.id : undefined; } const m = by[s.m]; return s.t === 'W' ? m.w : m.l; };
-  const cs = courtList(o.courts);
+  const cs = courtList(o.courts), sw = ev.fmt === 'swiss' && !!ev.rds;
   for (const m of ms) {
     by[m.k] = m; m.auto = cs.length ? cs[m.sec === 'G' ? m.gi % cs.length : Math.floor((m.fr || 0) * cs.length)] : ''; m.pa = side(m.a); m.pb = side(m.b); m.w = m.l = undefined; m.g2 = null; const r = res[m.k]; m.res = null; m.court = (r && r.court) || m.auto;
     if (m.k === 'F-1' && m.pa === null && m.a.t === 'W' && by[m.a.m].g2) { m.pa = by[m.a.m].g2; m.lone = true; }
@@ -183,16 +224,19 @@ function solve(ev) {
     else m.st = 'ready';
   }
   if (ev.groups) ev.groups.forEach((ids, i) => { const g = gname(i); if (!st[g]) st[g] = standings(ev, g, ids, ms, o); });
+  if (sw) st.S = standings(ev, 'S', ev.players.map(p => p.id), ms, o);
   // 進行順：前の試合に依存しないものから
-  const dep = {}; for (const m of ms) { const d = s => s.t === 'W' || s.t === 'L' ? dep[s.m] : s.t === 'G' ? 900 : 0; dep[m.k] = m.sec === 'G' ? m.r : 1 + Math.max(d(m.a), d(m.b), m.cond ? dep[m.cond] : 0); }
-  const sr = { G: 0, W: 1, L: 2, P: 3, F: 4 }, last = m => m.sec === 'W' && m.r === m.R && ev.fmt !== 'double' ? 1 : 0; // 3位決定戦は決勝の前
+  const dep = {}; for (const m of ms) { const d = s => s.t === 'W' || s.t === 'L' ? dep[s.m] : s.t === 'G' ? 900 : 0; dep[m.k] = m.sec === 'G' || m.sec === 'S' ? m.r : 1 + Math.max(d(m.a), d(m.b), m.cond ? dep[m.cond] : 0); }
+  const sr = { G: 0, S: 0, W: 1, L: 2, P: 3, F: 4 }, last = m => m.sec === 'W' && m.r === m.R && ev.fmt !== 'double' ? 1 : 0; // 3位決定戦は決勝の前
   const order = ms.slice().sort((x, y) => dep[x.k] - dep[y.k] || last(x) - last(y) || sr[x.sec] - sr[y.sec] || (x.gi || 0) - (y.gi || 0) || x.n - y.n);
   const count = ms.filter(m => m.st !== 'skip' && m.st !== 'auto'); const optional = count.filter(m => m.cond && m.st === 'wait').length;
-  return { ms, by, order, stale, st, done: count.filter(m => m.st === 'done').length, total: count.length - optional, ready: ms.filter(m => m.st === 'ready').length, podium: podium(ev, ms, by, st) };
+  const rest = sw ? (swissRounds(ev) - ev.rds.length) * Math.floor(swissIn(ev).length / 2) : 0; // まだ組んでいない回戦の試合数
+  return { ms, by, order, stale, st, rest, done: count.filter(m => m.st === 'done').length, total: count.length - optional + rest, ready: ms.filter(m => m.st === 'ready').length, podium: podium(ev, ms, by, st) };
 }
 function podium(ev, ms, by, st) {
   const out = [], put = (r, id) => { if (id) out.push({ r, id }); };
   if (ev.fmt === 'league') { if (ev.groups && ev.groups.length === 1 && st.A && st.A.done) st.A.rows.slice(0, 3).forEach(x => !x.open && put(x.rank, x.id)); return out; }
+  if (ev.fmt === 'swiss') { if (st.S && st.S.done) st.S.rows.forEach(x => x.rank <= 3 && !x.open && put(x.rank, x.id)); return out; }
   if (ev.fmt === 'double') {
     const f = by['F-1'], f2 = by['F-2']; if (!f) return out; const z = f2 && f2.st !== 'skip' ? f2 : f;
     if (z.st === 'done' || z.st === 'auto') { put(1, z.w); put(2, z.l); }
@@ -248,7 +292,7 @@ function rowsToPlayers(rows, { header, map }) {
 }
 /* ===== コート割りの案 ===== */
 /* 組み合わせ前でも使える試合数の見込み */
-function countMatches(ev) { const o = { ...DEF_OPT, ...ev.opt }, n = ev.players.length, rr = k => k * (k - 1) / 2; if (n < 2) return 0;
+function countMatches(ev) { const o = { ...DEF_OPT, ...ev.opt }, n = ev.players.length, rr = k => k * (k - 1) / 2; if (n < 2) return 0; if (ev.fmt === 'swiss') return swissRounds({ ...ev, rds: null }) * Math.floor(n / 2);
   const ko = k => k < 2 ? 0 : k - 1 + (o.third && k > 3 ? 1 : 0); if (ev.fmt === 'single') return ko(n); if (ev.fmt === 'double') return Math.max(1, 2 * n - 2);
   const G = Math.max(1, Math.min(o.groups, Math.floor(n / 2))), lg = Array.from({ length: G }, (_, i) => rr(Math.floor(n / G) + (i < n % G ? 1 : 0))).reduce((a, b) => a + b, 0); return ev.fmt === 'league' ? lg : lg + ko(G * o.advance); }
 /* items: [{id, w:試合数, n:人数}]（並び順のまま）、courts: コート名の配列。
