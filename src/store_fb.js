@@ -1,7 +1,8 @@
 /* ===== 専用データベース（Firebase Realtime Database） =====
    meets/<大会>/<項目> と events/<大会>/<種目>/f/<項目>、events/<大会>/<種目>/res/<試合> に、値をJSONの文字列で置く。
    結果は1試合ずつ「見ていた内容から変わっていなければ書く」。送れない間は端末に残し、つながったら送る。 */
-/* kind：'v' 選手用 / 'k' コート係用 / '' 運営。code：URLに入る「大会-乱数」。
+/* kind：'v' 選手用 / 'k' コート係用 / 'o' 大会運営（自分が作った大会だけの運営） / '' 全体の運営。
+   大会運営は orgs/<番号>={name,mail,pass} に置き、その人が作った大会の org にその番号が入る。守るのはデータベースのルール。code：URLに入る「大会-乱数」。
    大会ごとに v-<code>@example.com や k-<code>@example.com のログインを作り、その大会だけを使えるようにする */
 function fbStore(cfg, H, kind = '', code = '') {
   const mailOf = (k, c) => k + '-' + c + '@example.com', only = code.split('-')[0], NODE = { v: 'pub', k: 'staff' };
@@ -32,18 +33,22 @@ function fbStore(cfg, H, kind = '', code = '') {
       else { const p = await get('pub/' + id), r = await get('events/' + id) || {}; H.meets(p ? { [id]: P(p.i) || {} } : {}); cur = id; raw = r; }
       apply(); at = Date.now(); H.note(''); } catch (e) { if (/^40[13]$/.test(e.message)) { H.meets({}); raw = {}; cur = null; H.events({}); at = Date.now(); H.note(''); } else if (S.role) H.note('最新の内容を読めませんでした。通信を確認して「最新にする」を押してください。'); } H.ready(true); busy = false; H.render(); } };
   const info = o => JSON.stringify({ name: o.name || '', date: o.date || '', made: o.made || 0 });
-  const S = { kind: 'fb', role: '', view: V,
-    put(c, id) { const o = JSON.parse(JSON.stringify(H.bag(c)[id])); if (c === 'meets') return wr(db.ref('meets/' + id).set(pack(o))); const { res, ...f } = o; q = q.filter(x => x.e !== id); return wr(db.ref('events/' + o.meet + '/' + id).set({ f: pack(f), res: pack(res || {}) })); },
+  // 大会専用などのログインを作る。画面のログインはそのまま
+  const mk = async (mail, pw) => { const a = firebase.apps.find(x => x.name === 'mk') || firebase.initializeApp(cfg, 'mk'), au = a.auth(); if (window.FB_EMU && !a.emu) { a.emu = 1; au.useEmulator('http://127.0.0.1:' + FB_EMU.auth, { disableWarnings: true }); } await au.setPersistence('none'); await au.createUserWithEmailAndPassword(mail, pw); au.signOut(); }, rnd = () => Math.random().toString(36).slice(2, 8);
+  const S = { kind: 'fb', role: '', view: V, top: !kind,
+    put(c, id) { const o = JSON.parse(JSON.stringify(H.bag(c)[id])); if (c === 'meets') { if (kind === 'o') o.org = only; return wr(db.ref('meets/' + id).set(pack(o))); } const { res, ...f } = o; q = q.filter(x => x.e !== id); return wr(db.ref('events/' + o.meet + '/' + id).set({ f: pack(f), res: pack(res || {}) })); },
     patch(c, id, d) { const o = H.bag(c)[id]; if (c === 'meets') return wr(db.ref('meets/' + id).update(pack(d)).then(() => o.share && ('name' in d || 'date' in d) ? db.ref('pub/' + id + '/i').set(info(o)) : 0)); const { res, ...f } = d, r = raw[id] && raw[id].res || {};
       if (Object.keys(f).length) { const u = {}; for (const k in f) u[k] = JSON.stringify(o[k]); wr(db.ref('events/' + o.meet + '/' + id + '/f').update(u)); }
       for (const k in res || {}) { const v = JSON.stringify(o.res[k]), L = q.filter(x => x.e === id && x.k === k), l = L[L.length - 1]; if (l && !l.go) l.v = v; else q.push({ m: o.meet, e: id, k, b: l ? l.v : r[k] === undefined ? null : r[k], v }); }
       keep(); flush(); },
     del(c, id, o) { q = q.filter(x => x.e !== id); if (c === 'meets' && o) { if (o.share) wr(db.ref('pub/' + id).remove()); if (o.staff) wr(db.ref('staff/' + id).remove()); } return wr(db.ref(c === 'meets' ? 'meets/' + id : 'events/' + o.meet + '/' + id).remove()); },
-    watch(m) { if (m === cur || !S.role || S.role === 'view') return; cur = m; if (off) off(); off = null; raw = {}; seen = {}; H.events({}); if (!m) return; const r = db.ref('events/' + m), f = r.on('value', s => { raw = s.val() || {}; apply(); later(); }, () => H.note('種目を読み込めませんでした。ページを開き直してください。')); off = () => r.off('value', f); },
+    watch(m) { if (m === cur || !S.role || S.role === 'view') return; cur = m; if (off) off(); off = null; raw = {}; seen = {}; H.events({}); if (!m) return; const r = db.ref('events/' + m), f = r.on('value', s => { raw = s.val() || {}; apply(); later(); }, () => kind === 'o' ? stop() : H.note('種目を読み込めませんでした。ページを開き直してください。')); off = () => r.off('value', f); },
     login: pw => auth.signInWithEmailAndPassword(MAIL, pw), logout: () => auth.signOut(),
     // 大会専用のログインを作る（k：'v' 選手用、'k' コート係用）。作り直すと、前のURLと合言葉では見えなくなる
-    async share(k, id, o, pw) { const c = id + '-' + Math.random().toString(36).slice(2, 8), a = firebase.apps.find(x => x.name === 'mk') || firebase.initializeApp(cfg, 'mk'), au = a.auth(); if (window.FB_EMU && !a.emu) { a.emu = 1; au.useEmulator('http://127.0.0.1:' + FB_EMU.auth, { disableWarnings: true }); } await au.setPersistence('none');
-      await au.createUserWithEmailAndPassword(mailOf(k, c), pw); au.signOut(); await db.ref(NODE[k] + '/' + id).set({ ...(k === 'v' ? { i: info(o) } : {}), mail: mailOf(k, c) }); return c; },
+    async share(k, id, o, pw) { const c = id + '-' + rnd(); await mk(mailOf(k, c), pw); await db.ref(NODE[k] + '/' + id).set({ ...(k === 'v' ? { i: info(o) } : {}), mail: mailOf(k, c) }); return c; },
+    // 大会運営。作り直すと前のURLは使えなくなり、大会はそのまま引き継ぐ。止めると、名前だけ残してログインを無効にする
+    async orgSet(id, name, pw) { const add = !id, c = (id = id || 'g' + Date.now().toString(36) + rnd()) + '-' + rnd(); await db.ref('orgs/' + id + '/name').set(name); try { await mk(mailOf('o', c), pw); } catch (e) { if (add) db.ref('orgs/' + id).remove(); throw e; } await db.ref('orgs/' + id).set({ name, mail: mailOf('o', c), code: c, pass: pw }); return id; },
+    orgOff: (id, name) => db.ref('orgs/' + id).set(name ? { name } : null),
     unshare: (k, id) => db.ref(NODE[k] + '/' + id).remove(),
     // スプレッドシートを読むときだけ、別にGoogleの許可をもらう
     async google() { const a = firebase.apps.find(x => x.name === 'sheets') || firebase.initializeApp(cfg, 'sheets'), p = new firebase.auth.GoogleAuthProvider(); p.addScope('https://www.googleapis.com/auth/spreadsheets.readonly'); p.setCustomParameters({ prompt: 'select_account' }); const r = await a.auth().signInWithPopup(p); a.auth().signOut(); return { token: r.credential.accessToken, email: (r.user && r.user.email) || '' }; },
@@ -52,9 +57,13 @@ function fbStore(cfg, H, kind = '', code = '') {
     pending: () => q.length + lost };
   let skew = 0; db.ref('.info/serverTimeOffset').on('value', s => { skew = s.val() || 0; }); // 端末の時計のずれ。モニターに送る時刻を直すのに使う
   db.ref('.info/connected').on('value', s => { on = !!s.val(); H.net(on || !S.role || S.role === 'view', q.length + lost); if (on) flush(); });
-  let mo = null; auth.onAuthStateChanged(u => { S.role = u ? ROLE[u.email] || '' : ''; if (u && code && !S.role) return auth.signOut(); // 別の大会のログインが残っていたら入り直す
-    const mr = db.ref(kind ? 'meets/' + only : 'meets'); if (mo) mr.off('value', mo); mo = null; if (off) off(); off = null; cur = null; raw = {}; H.meets({}); H.events({}); at = 0; busy = false; if (S.role && S.role !== 'view') db.goOnline(); else db.goOffline(); if (!S.role) { got = true; H.ready(true); return H.render(); } if (S.role === 'view') return V.pull();
-    mo = mr.on('value', s => { const w = s.val(), v = kind ? w ? { [only]: w } : {} : w || {}, o = {}; for (const id in v) { o[id] = {}; for (const k in v[id]) o[id][k] = P(v[id][k]); } H.meets(o); H.ready(true); H.render(); flush(); }, () => { H.meets({}); H.ready(true); H.render(); H.note(kind ? 'このURLは使えなくなっています。運営に新しいURLを確認してください。' : 'データを読み込めませんでした。ページを開き直してください。'); }); });
+  // 止められた大会運営は、開いている画面からも出す
+  const stop = () => { if (!S.role) return; H.note('このURLは使えなくなっています。全体の運営に確認してください。'); auth.signOut(); };
+  const orgs = () => { const r = db.ref(kind ? 'orgs/' + only : 'orgs'), f = r.on('value', s => { const w = s.val(); if (kind) { if (!w || w.mail !== MAIL) return stop(); H.orgs({ [only]: w }); } else H.orgs(w || {}); later(); }, () => { if (kind) stop(); else H.orgs(null); }); return () => r.off('value', f); };
+  let mo = null, oo = null; auth.onAuthStateChanged(u => { S.role = u ? ROLE[u.email] || '' : ''; if (u && code && !S.role) return auth.signOut(); // 別の大会のログインが残っていたら入り直す
+    const mr = kind === 'o' ? db.ref('meets').orderByChild('org').equalTo(JSON.stringify(only)) : db.ref(kind ? 'meets/' + only : 'meets'); if (mo) mr.off('value', mo); mo = null; if (oo) oo(); oo = null; if (off) off(); off = null; cur = null; raw = {}; H.meets({}); H.events({}); at = 0; busy = false; if (S.role && S.role !== 'view') db.goOnline(); else db.goOffline(); if (!S.role) { got = true; H.ready(true); return H.render(); } if (S.role === 'view') return V.pull();
+    if (!kind || kind === 'o') { if (kind) H.note(''); oo = orgs(); }
+    mo = mr.on('value', s => { const w = s.val(), v = kind && kind !== 'o' ? w ? { [only]: w } : {} : w || {}, o = {}; for (const id in v) { o[id] = {}; for (const k in v[id]) o[id][k] = P(v[id][k]); } H.meets(o); H.ready(true); H.render(); flush(); }, () => { if (kind === 'o') { H.ready(true); return stop(); } H.meets({}); H.ready(true); H.render(); H.note(kind ? 'このURLは使えなくなっています。運営に新しいURLを確認してください。' : 'データを読み込めませんでした。ページを開き直してください。'); }); });
   addEventListener('beforeunload', e => { if (lost) e.preventDefault(); });
   return S;
 }

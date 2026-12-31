@@ -1,16 +1,20 @@
 {
   "rules": {
     "meets": {
-      ".read": "auth != null && auth.token.email === 'unei@example.com'",
-      ".write": "auth != null && auth.token.email === 'unei@example.com'",
+      ".indexOn": [
+        "org"
+      ],
+      ".read": "(auth != null && auth.token.email === 'unei@example.com') || (auth != null && query.orderByChild === 'org' && query.equalTo !== null && root.child('orgs').child(query.equalTo.replace('\"', '')).child('mail').isString() && auth.token.email === root.child('orgs').child(query.equalTo.replace('\"', '')).child('mail').val())",
+      ".write": "(auth != null && auth.token.email === 'unei@example.com')",
       "$meet": {
-        ".read": "(auth != null && root.child('staff').child($meet).child('mail').isString() && auth.token.email === root.child('staff').child($meet).child('mail').val())"
+        ".read": "(auth != null && root.child('staff').child($meet).child('mail').isString() && auth.token.email === root.child('staff').child($meet).child('mail').val()) || (auth != null && data.child('org').isString() && root.child('orgs').child(data.child('org').val().replace('\"', '')).child('mail').isString() && auth.token.email === root.child('orgs').child(data.child('org').val().replace('\"', '')).child('mail').val())",
+        ".write": "(data.exists() || newData.exists()) && (!data.exists() || (auth != null && data.child('org').isString() && root.child('orgs').child(data.child('org').val().replace('\"', '')).child('mail').isString() && auth.token.email === root.child('orgs').child(data.child('org').val().replace('\"', '')).child('mail').val())) && (!newData.exists() || (auth != null && newData.child('org').isString() && root.child('orgs').child(newData.child('org').val().replace('\"', '')).child('mail').isString() && auth.token.email === root.child('orgs').child(newData.child('org').val().replace('\"', '')).child('mail').val()))"
       }
     },
     "events": {
       "$meet": {
-        ".read": "(auth != null && auth.token.email === 'unei@example.com') || (auth != null && root.child('staff').child($meet).child('mail').isString() && auth.token.email === root.child('staff').child($meet).child('mail').val()) || (auth != null && root.child('pub').child($meet).child('mail').isString() && auth.token.email === root.child('pub').child($meet).child('mail').val())",
-        ".write": "auth != null && auth.token.email === 'unei@example.com'",
+        ".read": "(auth != null && auth.token.email === 'unei@example.com') || (auth != null && root.child('staff').child($meet).child('mail').isString() && auth.token.email === root.child('staff').child($meet).child('mail').val()) || (auth != null && root.child('pub').child($meet).child('mail').isString() && auth.token.email === root.child('pub').child($meet).child('mail').val()) || (auth != null && root.child('meets').child($meet).child('org').isString() && root.child('orgs').child(root.child('meets').child($meet).child('org').val().replace('\"', '')).child('mail').isString() && auth.token.email === root.child('orgs').child(root.child('meets').child($meet).child('org').val().replace('\"', '')).child('mail').val())",
+        ".write": "(auth != null && auth.token.email === 'unei@example.com') || (auth != null && root.child('meets').child($meet).child('org').isString() && root.child('orgs').child(root.child('meets').child($meet).child('org').val().replace('\"', '')).child('mail').isString() && auth.token.email === root.child('orgs').child(root.child('meets').child($meet).child('org').val().replace('\"', '')).child('mail').val())",
         "$ev": {
           "res": {
             "$k": {
@@ -22,19 +26,30 @@
       }
     },
     "pub": {
-      ".write": "auth != null && auth.token.email === 'unei@example.com'",
+      ".write": "(auth != null && auth.token.email === 'unei@example.com')",
       "$meet": {
-        ".read": "auth != null && data.child('mail').isString() && auth.token.email === data.child('mail').val()"
+        ".read": "(auth != null && data.child('mail').isString() && auth.token.email === data.child('mail').val())",
+        ".write": "(auth != null && root.child('meets').child($meet).child('org').isString() && root.child('orgs').child(root.child('meets').child($meet).child('org').val().replace('\"', '')).child('mail').isString() && auth.token.email === root.child('orgs').child(root.child('meets').child($meet).child('org').val().replace('\"', '')).child('mail').val())"
       }
     },
     "staff": {
-      ".write": "auth != null && auth.token.email === 'unei@example.com'"
+      ".write": "(auth != null && auth.token.email === 'unei@example.com')",
+      "$meet": {
+        ".write": "(auth != null && root.child('meets').child($meet).child('org').isString() && root.child('orgs').child(root.child('meets').child($meet).child('org').val().replace('\"', '')).child('mail').isString() && auth.token.email === root.child('orgs').child(root.child('meets').child($meet).child('org').val().replace('\"', '')).child('mail').val())"
+      }
+    },
+    "orgs": {
+      ".read": "(auth != null && auth.token.email === 'unei@example.com')",
+      ".write": "(auth != null && auth.token.email === 'unei@example.com')",
+      "$org": {
+        ".read": "(auth != null && data.child('mail').isString() && auth.token.email === data.child('mail').val())"
+      }
     },
     "live": {
       ".read": true,
       "$meet": {
         "$court": {
-          ".write": "(auth != null && auth.token.email === 'unei@example.com') || (auth != null && root.child('staff').child($meet).child('mail').isString() && auth.token.email === root.child('staff').child($meet).child('mail').val())",
+          ".write": "(auth != null && auth.token.email === 'unei@example.com') || (auth != null && root.child('staff').child($meet).child('mail').isString() && auth.token.email === root.child('staff').child($meet).child('mail').val()) || (auth != null && root.child('meets').child($meet).child('org').isString() && root.child('orgs').child(root.child('meets').child($meet).child('org').val().replace('\"', '')).child('mail').isString() && auth.token.email === root.child('orgs').child(root.child('meets').child($meet).child('org').val().replace('\"', '')).child('mail').val())",
           ".validate": "newData.isString() && newData.val().length < 3000"
         }
       }
