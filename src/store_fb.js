@@ -56,7 +56,7 @@ function fbStore(cfg, H, kind = '', code = '') {
     setKey: k => db.ref('apply/key').set(k || null),
     st: '', who: '',
     // 申し込み：ログインを作り、申込用の合言葉が合っていれば申し込みを残して、認証メールを送る。合わなければログインごと消す
-    async join(name, key, mail, pw) { hold = true; try { const u = (await auth.createUserWithEmailAndPassword(mail, pw)).user; try { await send('apply/req/' + u.uid, { name, key, mail: u.email, at: Date.now() }); } catch (e) { await u.delete().catch(() => {}); throw e.message === '401' ? { code: 'join/key' } : e; } await S.mailTo(u).catch(() => { S.bad = true; }); } finally { hold = false; await enter(auth.currentUser); } },
+    async join(name, key, mail, pw, agree) { hold = true; try { const u = (await auth.createUserWithEmailAndPassword(mail, pw)).user; try { await send('apply/req/' + u.uid, { name, key, mail: u.email, at: Date.now(), agree }); } catch (e) { await u.delete().catch(() => {}); throw e.message === '401' ? { code: 'join/key' } : e; } await S.mailTo(u).catch(() => { S.bad = true; }); } finally { hold = false; await enter(auth.currentUser); } },
     async mailTo(u = auth.currentUser) { S.bad = false; const back = { url: location.origin + location.pathname + '?u=1' }; try { await u.sendEmailVerification(back); } catch (e) { if (/continue-ur/.test(e.code)) await u.sendEmailVerification(); else throw e; } },
     signin: (mail, pw) => auth.signInWithEmailAndPassword(mail, pw), async check() { await auth.currentUser.reload(); await auth.currentUser.getIdToken(true); await enter(auth.currentUser); }, forgot: mail => auth.sendPasswordResetEmail(mail),
     unshare: (k, id) => db.ref(NODE[k] + '/' + id).remove(),

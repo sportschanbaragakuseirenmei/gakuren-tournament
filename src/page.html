@@ -224,9 +224,11 @@ const myNav = mine => `<div class="my"><form id="myf"><label class="f">自分の
 const fresh = () => viewer() ? `<div class="row np" style="flex-wrap:nowrap"><span class="sub sp">${store.view.at() ? new Date(store.view.at()).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' }) + ` 時点（${V.ev ? 1 : 10}分ごとに更新）` : ''}</span><button class="sm" data-a="pull">最新にする</button></div>` : '';
 /* 受付フォーム（?u=1）。jn：開いている画面（new 申し込み / in ログイン）。store.st：wait メールの確認待ち / stop 使えない / net 通信の失敗 */
 let jn = 'new';
+// 申し込むときの同意項目。同意した文は申し込みと一緒に残る
+const AGREE = ['このアプリは試験運用の段階であり、不具合についての責任は一切負いかねることに同意します。', '学生連盟の関係者専用であり、部外者に使用させないことに同意します。'];
 function vJoin(st) {
   const f = (id, l, a) => `<label class="f">${l}<input id="${id}" ${a} required></label>`, mail = f('jm', 'メールアドレス', 'type="email" autocomplete="email" inputmode="email"'), pw = a => f('jp', 'パスワード' + (a ? '（8文字以上。自分で決めます）' : ''), `type="password" ${a ? 'minlength="8" autocomplete="new-password"' : 'autocomplete="current-password"'}`), lk = (k, t) => `<button type="button" class="txt" data-a="${k}">${t}</button>`, x = '<p id="lgx" role="alert" style="color:var(--red)"></p>', who = `<b>${esc(store.who)}</b>`;
-  const [h, b] = { new: ['大会運営の申し込み', `<p>大会を作って運営する人の登録です。送ったメールのリンクを押すと、すぐに使えます。</p>${f('jk', '申込用の合言葉（学連の案内にあるもの）', 'autocomplete="off" autocapitalize="none"')}${f('jn', '名前（個人名や大学名など）', 'maxlength="40" autocomplete="name"')}${mail}${pw(1)}<button class="pri">確認メールを送る</button>${x}${lk('jin', '登録が済んでいる人はログイン')}`],
+  const [h, b] = { new: ['大会運営の申し込み', `<p>大会を作って運営する人の登録です。送ったメールのリンクを押すと、すぐに使えます。</p>${f('jk', '申込用の合言葉（学連の案内にあるもの）', 'autocomplete="off" autocapitalize="none"')}${f('jn', '名前（個人名や大学名など）', 'maxlength="40" autocomplete="name"')}${mail}${pw(1)}${AGREE.map((t, i) => `<label class="c" style="align-items:flex-start"><input type="checkbox" id="ja${i}" required>${t}</label>`).join('')}<button class="pri">確認メールを送る</button>${x}${lk('jin', '登録が済んでいる人はログイン')}`],
     in: ['大会運営のログイン', `<p>申し込んだときのメールアドレスとパスワードを入れてください。</p>${mail}${pw(0)}<button class="pri">ログイン</button>${x}${lk('jre', 'パスワードを忘れた')}${lk('jnew', 'はじめての人は申し込み')}`],
     wait: ['メールを確認してください', `<p>${who} に確認メールを送りました。メールのリンクを押してから、この画面に戻って下のボタンを押してください。</p><p class="sub">届かないときは、迷惑メールのフォルダも確認してください。</p><button class="pri">リンクを押しました</button>${x}${lk('jmail', '確認メールをもう一度送る')}${lk('logout', '別のメールアドレスで申し込む')}`],
     stop: ['このアカウントは使えません', `<p>${who} は、大会運営として登録されていないか、使えなくなっています。学連事務局に確認してください。</p><button class="pri">もう一度確かめる</button>${x}${lk('logout', 'ログアウト')}`],
@@ -237,7 +239,7 @@ const joinErr = r => { const c = String(r && (r.code || r.message) || ''); retur
 async function joinGo(st) {
   if (st === 'in') return store.signin($('#jm').value.trim(), $('#jp').value);
   if (st !== 'new') { await store.check(); if (store.st === 'wait') $('#lgx').textContent = 'まだ確認できていません。メールのリンクを押してから、もう一度押してください。'; return; }
-  const n = $('#jn').value.trim(); if (!n) { $('#lgx').textContent = '名前を入れてください。'; return; } await store.join(n, $('#jk').value.normalize('NFKC').trim(), $('#jm').value.trim(), $('#jp').value); if (store.bad && $('#lgx')) $('#lgx').textContent = '確認メールを送れませんでした。少し待ってから「確認メールをもう一度送る」を押してください。';
+  const n = $('#jn').value.trim(); if (!n) { $('#lgx').textContent = '名前を入れてください。'; return; } await store.join(n, $('#jk').value.normalize('NFKC').trim(), $('#jm').value.trim(), $('#jp').value, AGREE.join(' / ')); if (store.bad && $('#lgx')) $('#lgx').textContent = '確認メールを送れませんでした。少し待ってから「確認メールをもう一度送る」を押してください。';
 }
 function vLogin() {
   const [h, p, b] = { v: ['大会の表を見る', '大会の案内に書かれた合言葉を入れてください。', '表を見る'], k: ['結果を入力する', 'コート係の合言葉を入れてください。', '入る'], o: ['大会運営のログイン', '全体の運営から受け取った合言葉を入れてください。自分が作った大会だけを開けます。', 'ログイン'] }[asKind] || ['運営のログイン', 'コート係と選手は、運営から受け取った大会ごとのURLを開いてください。', 'ログイン'];
